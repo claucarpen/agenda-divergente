@@ -1,5 +1,5 @@
 ---
-status: pendiente
+status: aprobada
 depends_on: [004]
 ---
 
