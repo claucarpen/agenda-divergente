@@ -1,10 +1,10 @@
 // Spec 004, C0 (paso 0, punto 3), C4 y C5: el reloj rechaza sin secreto y los textos dicen lo correcto.
 import { describe, expect, test, vi } from 'vitest';
 import { correrReloj, secretoValido, type RecordatorioConDestino } from './recordatorios';
-import { avisoEventoFechaBorrado, avisoEventoFechaCambio, avisoEventoFechaNuevo, avisoRecordatorio } from './textos-aviso';
+import { avisoEventoFechaBorrado, avisoEventoFechaCambio, avisoEventoFechaNuevo, avisoRecordatorio, avisoVencimientos } from './textos-aviso';
 
 const s = (n: number) => ({ endpoint: `https://push.ejemplo.test/${n}`, p256dh: 'B'.repeat(87), auth: 'a'.repeat(22) });
-const rec = (extra: Partial<RecordatorioConDestino> = {}): RecordatorioConDestino => ({
+const rec = (extra: Partial<Extract<RecordatorioConDestino, { tipo: 'diez' | 'manana' }>> = {}): RecordatorioConDestino => ({
   tipo: 'diez', titulo: 'Terapia ocupacional', fecha: '2026-11-26', hora: '15:00', lugar: 'Consultorio Rivadavia', suscripciones: [s(1), s(2)], ...extra,
 });
 
@@ -64,5 +64,101 @@ describe('textos de eventos y recordatorios', () => {
     expect(avisoRecordatorio({ tipo: 'diez', titulo: 'Cumple de Sofi', fecha: '2026-12-05', hora: '17:00', lugar: null }).cuerpo).toBe('Cumple de Sofi, 17:00');
     expect(avisoRecordatorio({ tipo: 'manana', titulo: 'Cumple de Sofi', fecha: '2026-12-05', hora: '17:00', lugar: 'Consultorio' })).toEqual({ titulo: 'Mañana', cuerpo: 'Cumple de Sofi, 17:00', url: '/semana?desde=2026-11-30' });
     expect(avisoRecordatorio({ tipo: 'manana', titulo: 'Acto de fin de año', fecha: '2026-12-11', hora: null, lugar: null }).cuerpo).toBe('Acto de fin de año, todo el día');
+  });
+});
+
+describe('vencimientos (spec 005, C4)', () => {
+  test('1 papel por vencer en N días (con contexto de terapia o sin contexto si es del hijo)', () => {
+    expect(avisoVencimientos([{ papel: 'Autorización de obra social', contexto: 'Terapia ocupacional', dias: 30 }])).toEqual({
+      titulo: 'Papel por vencer',
+      cuerpo: 'Autorización de obra social (Terapia ocupacional) vence en 30 días',
+      url: '/papeles',
+    });
+    expect(avisoVencimientos([{ papel: 'CUD', contexto: null, dias: 90 }])).toEqual({
+      titulo: 'Papel por vencer',
+      cuerpo: 'CUD vence en 90 días',
+      url: '/papeles',
+    });
+  });
+
+  test('1 papel que vence hoy', () => {
+    expect(avisoVencimientos([{ papel: 'Matrícula profesional', contexto: 'Ana Ruiz', dias: 0 }])).toEqual({
+      titulo: 'Vence hoy',
+      cuerpo: 'Matrícula profesional (Ana Ruiz) vence hoy',
+      url: '/papeles',
+    });
+    expect(avisoVencimientos([{ papel: 'CUD', contexto: null, dias: 0 }])).toEqual({
+      titulo: 'Vence hoy',
+      cuerpo: 'CUD vence hoy',
+      url: '/papeles',
+    });
+  });
+
+  test('1 papel vencido (dias = -7 y -14): sin contexto del hijo y con nombre del profesional', () => {
+    expect(avisoVencimientos([{ papel: 'CUD', contexto: null, dias: -7 }])).toEqual({
+      titulo: 'Papel vencido',
+      cuerpo: 'CUD venció hace 7 días',
+      url: '/papeles',
+    });
+    expect(avisoVencimientos([{ papel: 'Póliza de mala praxis', contexto: 'Ana Ruiz', dias: -14 }])).toEqual({
+      titulo: 'Papel vencido',
+      cuerpo: 'Póliza de mala praxis (Ana Ruiz) venció hace 14 días',
+      url: '/papeles',
+    });
+  });
+
+  test('2 y 3+ papeles agrupados: vencidos primero, un solo aviso y URL /papeles', () => {
+    const dos = avisoVencimientos([
+      { papel: 'CUD', contexto: null, dias: 30 },
+      { papel: 'Autorización', contexto: 'Terapia ocupacional', dias: -7 },
+    ]);
+    expect(dos).toEqual({
+      titulo: 'Papeles por vencer',
+      cuerpo: '2 papeles para revisar: Autorización (venció hace 7 días) y CUD (en 30 días)',
+      url: '/papeles',
+    });
+
+    const tres = avisoVencimientos([
+      { papel: 'CUD', contexto: null, dias: 30 },
+      { papel: 'Matrícula', contexto: 'Ana Ruiz', dias: 0 },
+      { papel: 'Autorización', contexto: 'Terapia ocupacional', dias: -14 },
+    ]);
+    expect(tres).toEqual({
+      titulo: 'Papeles por vencer',
+      cuerpo: '3 papeles para revisar: Autorización (venció hace 14 días), Matrícula (vence hoy) y 1 más',
+      url: '/papeles',
+    });
+    expect(tres.cuerpo.length).toBeLessThanOrEqual(160);
+  });
+
+  test('nombres muy largos se recortan para no pasar de 160 caracteres', () => {
+    const a = avisoVencimientos([
+      { papel: 'A'.repeat(50), contexto: 'X', dias: -21 },
+      { papel: 'B'.repeat(50), contexto: 'Y', dias: 7 },
+      { papel: 'C'.repeat(50), contexto: null, dias: 30 },
+      { papel: 'D'.repeat(50), contexto: null, dias: 60 },
+    ]);
+    expect(a.cuerpo.length).toBeLessThanOrEqual(160);
+    expect(a.url).toBe('/papeles');
+  });
+
+  test('correrReloj despacha tipo vencimientos con un solo push por suscripción', async () => {
+    const enviar = vi.fn().mockResolvedValue(undefined);
+    const tomar = vi.fn().mockResolvedValue([{
+      tipo: 'vencimientos' as const,
+      fecha: '2026-12-21',
+      items: [
+        { papel: 'CUD', contexto: null, dias: 30 },
+        { papel: 'Autorización', contexto: 'Terapia ocupacional', dias: -7 },
+      ],
+      suscripciones: [s(1), s(2)],
+    }]);
+    const r = await correrReloj('Bearer abc', { secreto: 'abc', tomar, enviar });
+    expect(r).toEqual({ estado: 200, recordatorios: 1, enviados: 2, vencidos: 0 });
+    expect(JSON.parse(enviar.mock.calls[0][1])).toEqual({
+      titulo: 'Papeles por vencer',
+      cuerpo: '2 papeles para revisar: Autorización (venció hace 7 días) y CUD (en 30 días)',
+      url: '/papeles',
+    });
   });
 });

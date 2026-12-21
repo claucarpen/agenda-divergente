@@ -200,9 +200,9 @@ details.desplegable[open] > summary { margin-bottom: 16px; }
   bottom: 0;
   z-index: 2;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: var(--md-surface-container);
-  padding: 12px 8px calc(12px + env(safe-area-inset-bottom));
+  padding: 12px 4px calc(12px + env(safe-area-inset-bottom));
 }
 .navegacion-destino {
   display: grid;
@@ -217,7 +217,7 @@ details.desplegable[open] > summary { margin-bottom: 16px; }
 .navegacion-indicador {
   display: grid;
   place-items: center;
-  width: 64px;
+  width: 56px;
   height: 32px;
   border-radius: 16px;
 }
@@ -302,3 +302,96 @@ body.con-navegacion .contenido { padding-bottom: 24px; }
 .ocurrencia-fecha .etiqueta { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
 .interruptor { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
 .interruptor-texto { display: grid; }
+
+/* Papeles y vencimientos (spec 005) */
+.papeles-filtros { display: flex; flex-wrap: wrap; gap: 8px; }
+.filtro-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: var(--radio-pill);
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-on-surface-variant);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.filtro-chip.activo {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-color: var(--md-secondary-container);
+}
+.filtro-chip:focus-visible { outline: 3px solid var(--md-primary); outline-offset: 2px; }
+.papel-item {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--md-surface-container-low);
+  color: var(--md-on-surface);
+  text-decoration: none;
+}
+.papel-item.venc-vencido { border-left: 6px solid var(--md-error); }
+.papel-item.venc-por_vencer { border-left: 6px solid var(--md-tertiary); }
+.papel-item.venc-vigente { border-left: 6px solid var(--md-primary); }
+.papel-item.venc-sin_vencimiento { border-left: 6px solid var(--md-outline); }
+.papel-cabeza { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.papel-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.etiqueta-venc-vencido { background: var(--md-error); color: var(--md-on-error); }
+.etiqueta-venc-por_vencer { background: var(--md-tertiary-container); color: var(--md-on-tertiary-container); }
+.etiqueta-venc-vigente { background: var(--md-primary-container); color: var(--md-on-primary-container); }
+.etiqueta-venc-sin_vencimiento { background: var(--md-surface-container-high); color: var(--md-on-surface-variant); }
+.etiqueta-gestion {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radio-pill);
+  font-size: 0.75rem;
+  font-weight: 650;
+  background: var(--md-surface);
+  color: var(--md-on-surface-variant);
+  border: 1px solid var(--md-outline);
+}
+.etiqueta-gestion-aprobado {
+  color: var(--md-primary);
+  border-color: var(--md-primary);
+}
+.etiqueta-gestion-presentado {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-color: transparent;
+}
+.aviso-cuidado {
+  border-radius: 16px;
+  padding: 12px 16px;
+  background: var(--md-tertiary-container);
+  color: var(--md-on-tertiary-container);
+  margin: 0;
+  font-weight: 600;
+}
+.papel-resumen { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.papel-grupo { display: grid; gap: 8px; }
+.prof-item { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: var(--md-surface); }
+.prof-cabeza { display: flex; align-items: center; gap: 12px; }
+.prof-papeles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 8px; border-top: 1px solid var(--md-surface-container-high); }
+.prof-papeles-link { font-size: 0.875rem; font-weight: 600; text-decoration: none; }
+.prof-papeles-agregar { margin-left: auto; }
+.radios-linea { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.radio-opcion {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: var(--radio-campo);
+  border: 1px solid var(--md-outline);
+  background: var(--md-surface);
+  color: var(--md-on-surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+.radio-opcion input { width: 20px; height: 20px; accent-color: var(--md-primary); }
+.radio-opcion:has(input:checked) { background: var(--md-secondary-container); color: var(--md-on-secondary-container); border-color: var(--md-primary); }
+.fila-campos-resp { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+@media (min-width: 480px) { .fila-campos-resp { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; } }

@@ -76,9 +76,40 @@ export function avisoEventoFechaBorrado(e: EventoFecha, quien: string): Aviso {
   return { titulo: TITULO, cuerpo: `${e.titulo} (${cuandoEvento(e)}) se quitó. Lo quitó ${quien}`, url: semanaDe(e.fecha) };
 }
 
-export type Recordatorio = { tipo: 'diez' | 'manana'; titulo: string; fecha: string; hora: string | null; lugar: string | null };
+// Papeles y vencimientos (spec 005). Un solo aviso diario agrupado a las 09:00 AR.
+// Nunca viajan el nombre del hijo ni la nota.
+export type ItemVencimiento = { papel: string; contexto: string | null; dias: number };
+
+const diasTexto = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+const cuandoVenceCorto = (dias: number) =>
+  dias < 0 ? `venció hace ${diasTexto(-dias)}` : dias === 0 ? 'vence hoy' : `en ${diasTexto(dias)}`;
+const recortar = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`);
+
+export function avisoVencimientos(items: ItemVencimiento[]): Aviso {
+  const ordenados = [...items].sort((a, b) => a.dias - b.dias || a.papel.localeCompare(b.papel, 'es-AR'));
+  if (ordenados.length === 1) {
+    const it = ordenados[0];
+    const quien = it.contexto ? `${it.papel} (${it.contexto})` : it.papel;
+    if (it.dias < 0) return { titulo: 'Papel vencido', cuerpo: `${quien} venció hace ${diasTexto(-it.dias)}`, url: '/papeles' };
+    if (it.dias === 0) return { titulo: 'Vence hoy', cuerpo: `${quien} vence hoy`, url: '/papeles' };
+    return { titulo: 'Papel por vencer', cuerpo: `${quien} vence en ${diasTexto(it.dias)}`, url: '/papeles' };
+  }
+  const [primero, segundo] = ordenados;
+  const p1 = `${recortar(primero.papel, 32)} (${cuandoVenceCorto(primero.dias)})`;
+  const p2 = `${recortar(segundo.papel, 32)} (${cuandoVenceCorto(segundo.dias)})`;
+  const extra = ordenados.length - 2;
+  const cuerpo = extra > 0
+    ? `${ordenados.length} papeles para revisar: ${p1}, ${p2} y ${extra} más`
+    : `2 papeles para revisar: ${p1} y ${p2}`;
+  return { titulo: 'Papeles por vencer', cuerpo: recortar(cuerpo, 160), url: '/papeles' };
+}
+
+export type Recordatorio =
+  | { tipo: 'diez' | 'manana'; titulo: string; fecha: string; hora: string | null; lugar: string | null }
+  | { tipo: 'vencimientos'; fecha: string; items: ItemVencimiento[] };
 
 export function avisoRecordatorio(r: Recordatorio): Aviso {
+  if (r.tipo === 'vencimientos') return avisoVencimientos(r.items);
   const cuando = r.hora ?? 'todo el día';
   const lugar = r.tipo === 'diez' && r.lugar ? ` · ${r.lugar}` : '';
   return { titulo: r.tipo === 'diez' ? 'En 10 minutos' : 'Mañana', cuerpo: `${r.titulo}, ${cuando}${lugar}`, url: semanaDe(r.fecha) };

@@ -35,6 +35,12 @@ const TEXTOS: Record<string, string> = {
   fecha_pasada: 'Revisá la fecha: no puede ser anterior a hoy.',
   avatar_invalido: 'Elegí un personaje de la galería.',
   valor_invalido: 'Algo no se entendió. Probá de nuevo.',
+  tipo_papel_invalido: 'Elegí un tipo de papel de la lista.',
+  titular_invalido: 'Elegí a quién corresponde este papel.',
+  estado_invalido: 'Revisá el estado del trámite.',
+  nombre_otro_invalido: 'Escribí un nombre corto de hasta 50 caracteres.',
+  vence_en_requerida: 'Cargá la nueva fecha de vencimiento para marcarlo aprobado.',
+  fecha_no_futura: 'La nueva fecha de vencimiento tiene que ser posterior a hoy.',
 };
 
 export const ERROR_GENERICO = 'Algo falló. Probá de nuevo en un rato.';

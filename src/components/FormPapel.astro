@@ -1,0 +1,306 @@
+---
+// `/papel` (spec 005): alta, edición, renovación separada de la aprobación y baja de un papel.
+import type { Hijo } from '../lib/familia';
+import { fechaCorta, sumarDias } from '../lib/fechas';
+import {
+  ESTADOS_GESTION, nombreEstadoGestion, requiereVenceAlAprobar, textoTitularLinea, textoVencimiento,
+  type Papel, type TipoPapel,
+} from '../lib/papeles';
+import type { Profesional, Terapia } from '../lib/terapias';
+
+interface Props {
+  papel: Papel | null;
+  tipos: TipoPapel[];
+  hijos: Hijo[];
+  terapias: Terapia[];
+  profesionales: Profesional[];
+  hoy: string;
+  error?: string | null;
+  ok?: string | null;
+  valores?: Record<string, string | null>;
+  precarga?: { tipo_id?: string; titular?: string };
+}
+
+const {
+  papel, tipos, hijos, terapias, profesionales, hoy,
+  error = null, ok = null, valores = {}, precarga = {},
+} = Astro.props;
+
+const v = (k: string, porDefecto: string | null) => (k in valores ? valores[k] : porDefecto) ?? '';
+const tipoInicial = v('tipo_id', precarga.tipo_id ?? (tipos[0]?.id ?? 'cud'));
+const titularInicial = v('titular', precarga.titular ?? '');
+const esOtroInicial = tipoInicial === 'otro';
+const minAprobacion = sumarDias(hoy, 1);
+const requiereFechaAprobar = papel ? requiereVenceAlAprobar(papel.ritmo) : false;
+const sinTitulares = hijos.length === 0 && terapias.length === 0 && profesionales.length === 0;
+const estadoRenovarInicial = papel?.estado === 'presentado' ? 'presentado' : 'pendiente';
+const mensajeOk = ok === 'renovado'
+  ? 'Renovación registrada. La fecha de vencimiento vigente sigue igual hasta que marques el papel como aprobado.'
+  : ok === 'aprobado'
+    ? 'Papel marcado como aprobado.'
+    : ok === 'editado'
+      ? 'Cambios guardados.'
+      : null;
+---
+<section>
+  <a class="boton boton-texto" href="/papeles">← Papeles</a>
+  <h1 class="titular">{papel ? papel.nombre : 'Agregar papel'}</h1>
+  {papel ? (
+    <>
+      <p class="apoyo">{textoTitularLinea(papel)}{papel.tipo_id === 'otro' ? ' · Otro papel' : ''}</p>
+      <div class="papel-badges">
+        <span class={`etiqueta etiqueta-venc-${papel.estado_vencimiento}`}>{textoVencimiento(papel)}</span>
+        <span class={`etiqueta-gestion etiqueta-gestion-${papel.estado}`}>Trámite: {nombreEstadoGestion(papel.estado)}</span>
+      </div>
+      <p class="apoyo chico">
+        {papel.vence_en ? `Fecha de vencimiento vigente: ${fechaCorta(papel.vence_en)}` : 'Sin fecha de vencimiento cargada'}
+      </p>
+      {papel.nota && <p class="apoyo chico">{papel.nota}</p>}
+    </>
+  ) : (
+    <p class="apoyo">Guardamos solo fechas, estado y una nota corta. Nunca archivos ni datos clínicos.</p>
+  )}
+</section>
+
+{error && <p class="aviso" role="alert">{error}</p>}
+{mensajeOk && <p class="aviso aviso-ok" role="status">{mensajeOk}</p>}
+
+{!papel && sinTitulares && (
+  <section class="tarjeta tarjeta-tonal">
+    <p class="apoyo">Primero cargá a tu hijo en Familia o una terapia/profesional en Terapias.</p>
+    <div class="acciones">
+      <a class="boton boton-relleno" href="/familia">Ir a Familia</a>
+      <a class="boton boton-contorno" href="/terapias">Ir a Terapias</a>
+    </div>
+  </section>
+)}
+
+{!papel && !sinTitulares && (
+  <form method="post" class="tarjeta" data-form-papel>
+    <input type="hidden" name="accion" value="agregar" />
+    <div class="campo">
+      <label for="p-tipo">Tipo de papel</label>
+      <select id="p-tipo" name="tipo_id" required data-tipo-papel>
+        {tipos.map((t) => (
+          <option value={t.id} data-titular-regla={t.titular} selected={t.id === tipoInicial}>
+            {t.nombre}
+          </option>
+        ))}
+      </select>
+    </div>
+
+    <div class="papel-grupo" data-bloque-otro hidden={!esOtroInicial}>
+      <div class="campo">
+        <label for="p-nombre-otro">Nombre corto del papel</label>
+        <input
+          id="p-nombre-otro"
+          name="nombre_otro"
+          maxlength="50"
+          autocomplete="off"
+          placeholder="Ej: Constancia de alumno regular"
+          value={v('nombre_otro', null)}
+          required={esOtroInicial}
+          data-nombre-otro
+        />
+        <p class="ayuda">Hasta 50 caracteres.</p>
+      </div>
+      <p class="aviso-cuidado" role="note">No escribas diagnósticos ni datos clínicos.</p>
+    </div>
+
+    <div class="campo">
+      <label for="p-titular">A quién corresponde</label>
+      <select id="p-titular" name="titular" required data-titular-select>
+        <option value="">Elegí un titular</option>
+        {hijos.length > 0 && (
+          <optgroup label="Hijo" data-grupo="hijo">
+            {hijos.map((h) => (
+              <option value={`hijo:${h.id}`} selected={titularInicial === `hijo:${h.id}`}>{h.nombre}</option>
+            ))}
+          </optgroup>
+        )}
+        {terapias.length > 0 && (
+          <optgroup label="Terapias" data-grupo="terapia">
+            {terapias.map((t) => (
+              <option value={`terapia:${t.id}`} selected={titularInicial === `terapia:${t.id}`}>
+                {t.tipo} · {t.profesional}{t.estado === 'terminada' ? ' (terminada)' : ''}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {profesionales.length > 0 && (
+          <optgroup label="Profesionales" data-grupo="profesional">
+            {profesionales.map((pr) => (
+              <option value={`profesional:${pr.id}`} selected={titularInicial === `profesional:${pr.id}`}>
+                {pr.nombre} · {pr.tipo}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </div>
+
+    <div class="fila-campos-resp">
+      <div class="campo">
+        <label for="p-estado">Estado del trámite</label>
+        <select id="p-estado" name="estado" required>
+          {ESTADOS_GESTION.map((e) => (
+            <option value={e.id} selected={v('estado', 'pendiente') === e.id}>{e.nombre}</option>
+          ))}
+        </select>
+      </div>
+      <div class="campo">
+        <label for="p-vence">Vence el (opcional)</label>
+        <input id="p-vence" name="vence_en" type="date" value={v('vence_en', null)} />
+      </div>
+    </div>
+
+    <div class="campo">
+      <label for="p-nota">Nota (opcional)</label>
+      <input id="p-nota" name="nota" maxlength="80" autocomplete="off" placeholder="Ej: Enviado por portal OSDE" value={v('nota', null)} />
+      <p class="ayuda">Hasta 80 caracteres. No pongas datos de salud.</p>
+    </div>
+
+    <button class="boton boton-relleno boton-ancho" type="submit">Guardar papel</button>
+    <p class="ayuda">Sin avisos inmediatos al guardar. Te avisamos a las 09:00 en un resumen diario cuando se acerca un vencimiento.</p>
+  </form>
+)}
+
+{papel && (
+  <>
+    <section class="tarjeta" aria-labelledby="p-renovar-titulo">
+      <h2 class="titulo" id="p-renovar-titulo">Renovar</h2>
+      <p class="apoyo chico">
+        {papel.vence_en
+          ? `Al renovar, la fecha de vencimiento vigente (${fechaCorta(papel.vence_en)}) se mantiene sin cambios y los avisos siguen corriendo hasta que marques el papel como aprobado.`
+          : 'Al renovar, el trámite pasa a Pendiente o Presentado. La aprobación con fecha nueva se marca en el paso de abajo.'}
+      </p>
+      <form method="post">
+        <input type="hidden" name="accion" value="renovar" />
+        <div class="radios-linea" role="radiogroup" aria-label="Estado de la renovación">
+          <label class="radio-opcion">
+            <input type="radio" name="estado" value="pendiente" checked={estadoRenovarInicial === 'pendiente'} required />
+            Pendiente
+          </label>
+          <label class="radio-opcion">
+            <input type="radio" name="estado" value="presentado" checked={estadoRenovarInicial === 'presentado'} required />
+            Presentado
+          </label>
+        </div>
+        <button class="boton boton-tonal boton-ancho" type="submit">
+          {papel.estado === 'aprobado' ? 'Iniciar renovación' : 'Actualizar renovación'}
+        </button>
+        <p class="ayuda">La aprobación se marca aparte, más abajo.</p>
+      </form>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="p-aprobar-titulo">
+      <h2 class="titulo" id="p-aprobar-titulo">Marcar aprobado</h2>
+      <p class="apoyo chico">
+        Paso separado de la renovación: cuando la obra social lo aprueba, registralo acá para actualizar el estado y la nueva fecha.
+      </p>
+      <form method="post">
+        <input type="hidden" name="accion" value="aprobar" />
+        <div class="campo">
+          <label for="p-nueva-vence">
+            {requiereFechaAprobar ? 'Nueva fecha de vencimiento' : 'Nueva fecha de vencimiento (opcional)'}
+          </label>
+          <input
+            id="p-nueva-vence"
+            name="nueva_vence_en"
+            type="date"
+            min={minAprobacion}
+            required={requiereFechaAprobar}
+            value={v('nueva_vence_en', null)}
+          />
+          <p class="ayuda">
+            {requiereFechaAprobar
+              ? 'Obligatoria para este tipo de papel y posterior a hoy. Reemplaza la fecha anterior.'
+              : 'Si la dejás vacía, queda aprobado sin vencimiento. Si la cargás, tiene que ser posterior a hoy.'}
+          </p>
+        </div>
+        <button class="boton boton-relleno boton-ancho" type="submit">Marcar aprobado</button>
+      </form>
+    </section>
+
+    <section class="tarjeta">
+      <details class="desplegable">
+        <summary class="boton boton-contorno boton-ancho">Editar datos</summary>
+        <form method="post">
+          <input type="hidden" name="accion" value="editar" />
+          {papel.tipo_id === 'otro' && (
+            <div class="papel-grupo">
+              <div class="campo">
+                <label for="e-nombre-otro">Nombre corto del papel</label>
+                <input id="e-nombre-otro" name="nombre_otro" maxlength="50" required value={v('nombre_otro', papel.nombre_otro)} autocomplete="off" />
+              </div>
+              <p class="aviso-cuidado" role="note">No escribas diagnósticos ni datos clínicos.</p>
+            </div>
+          )}
+          {papel.estado !== 'aprobado' && (
+            <div class="campo">
+              <label for="e-estado">Estado del trámite</label>
+              <select id="e-estado" name="estado" required>
+                <option value="pendiente" selected={v('estado', papel.estado) === 'pendiente'}>Pendiente</option>
+                <option value="presentado" selected={v('estado', papel.estado) === 'presentado'}>Presentado</option>
+              </select>
+              <p class="ayuda">Para pasarlo a Aprobado usá el bloque "Marcar aprobado".</p>
+            </div>
+          )}
+          {papel.estado === 'aprobado' && <input type="hidden" name="estado" value="aprobado" />}
+          <div class="campo">
+            <label for="e-vence">Fecha de vencimiento (opcional)</label>
+            <input id="e-vence" name="vence_en" type="date" value={v('vence_en', papel.vence_en)} />
+          </div>
+          <div class="campo">
+            <label for="e-nota">Nota (opcional)</label>
+            <input id="e-nota" name="nota" maxlength="80" value={v('nota', papel.nota)} autocomplete="off" />
+            <p class="ayuda">Hasta 80 caracteres. No pongas datos de salud.</p>
+          </div>
+          <button class="boton boton-relleno boton-ancho" type="submit">Guardar cambios</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="p-quitar-titulo">
+      <h2 class="titulo" id="p-quitar-titulo">Quitar papel</h2>
+      <p class="apoyo chico">Lo borra de la lista y deja de generar avisos.</p>
+      <form method="post">
+        <input type="hidden" name="accion" value="quitar" />
+        <label class="casilla">
+          <input type="checkbox" name="confirmo" required />
+          Confirmo que quiero quitar este papel
+        </label>
+        <button class="boton boton-peligro boton-ancho" type="submit">Quitar papel</button>
+      </form>
+    </section>
+  </>
+)}
+
+<script>
+  const selectTipo = document.querySelector<HTMLSelectElement>('[data-tipo-papel]');
+  const bloqueOtro = document.querySelector<HTMLElement>('[data-bloque-otro]');
+  const inputOtro = document.querySelector<HTMLInputElement>('[data-nombre-otro]');
+  const selectTitular = document.querySelector<HTMLSelectElement>('[data-titular-select]');
+
+  function sincronizarFormulario() {
+    if (!selectTipo) return;
+    const opcion = selectTipo.selectedOptions[0];
+    const esOtro = selectTipo.value === 'otro';
+    if (bloqueOtro) bloqueOtro.hidden = !esOtro;
+    if (inputOtro) inputOtro.required = esOtro;
+
+    const regla = opcion?.dataset.titularRegla ?? 'cualquiera';
+    if (selectTitular) {
+      for (const grupo of selectTitular.querySelectorAll<HTMLOptGroupElement>('optgroup')) {
+        const visible = regla === 'cualquiera' || grupo.dataset.grupo === regla;
+        grupo.hidden = !visible;
+        grupo.disabled = !visible;
+      }
+      const actual = selectTitular.selectedOptions[0];
+      if (actual && actual.disabled) selectTitular.value = '';
+    }
+  }
+
+  selectTipo?.addEventListener('change', sincronizarFormulario);
+  sincronizarFormulario();
+</script>

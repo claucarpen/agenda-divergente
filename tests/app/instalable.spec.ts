@@ -40,13 +40,29 @@ test('003·C5: /turno sin sesión redirige a /', async ({ request }) => {
 
 // Todas las pantallas de la vista previa, con los desplegables abiertos, sin scroll horizontal a 375 px.
 const PANTALLAS = ['sin-sesion', 'crear-familia', 'inicio', 'inicio-invitando', 'invitacion-vigente', 'invitacion-vencida',
-  'semana', 'semana-vacia', 'terapias', 'terapia-detalle', 'semana-con-cambios', 'cambiar-turno', 'avisos', 'avisos-iphone'];
+  'semana', 'semana-vacia', 'terapias', 'terapia-detalle', 'semana-con-cambios', 'cambiar-turno', 'avisos', 'avisos-iphone',
+  'evento-nuevo', 'semana-con-eventos', 'galeria-avatares', 'familia-con-avatares',
+  'papeles-lista', 'papel-nuevo', 'papel-renovar'];
 test.describe('375 px', () => {
   test.use({ viewport: { width: 375, height: 812 } });
   test('vista previa: ninguna pantalla tiene scroll horizontal', async ({ page }) => {
     for (const p of PANTALLAS) {
       await page.goto(`/vista-previa/${p}`);
       await page.evaluate(() => { for (const d of document.querySelectorAll('details')) d.open = true; });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), p).toBeLessThanOrEqual(375);
+    }
+  });
+
+  test('005·C5: vistas previas de papeles muestran 4 destinos en la barra inferior', async ({ page }) => {
+    for (const p of ['papeles-lista', 'papel-nuevo', 'papel-renovar']) {
+      await page.goto(`/vista-previa/${p}`);
+      const destinos = page.locator('nav.navegacion a');
+      await expect(destinos).toHaveCount(4);
+      await expect(destinos).toHaveText(['Semana', 'Terapias', 'Papeles', 'Familia']);
+      for (let i = 0; i < 4; i++) {
+        const box = await destinos.nth(i).boundingBox();
+        expect(box?.height ?? 0, `${p} destino ${i}`).toBeGreaterThanOrEqual(48);
+      }
       expect(await page.evaluate(() => document.documentElement.scrollWidth), p).toBeLessThanOrEqual(375);
     }
   });

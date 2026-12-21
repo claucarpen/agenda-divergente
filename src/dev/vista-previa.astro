@@ -8,12 +8,15 @@ import Invitacion from '../components/Invitacion.astro';
 import Avisos from '../components/Avisos.astro';
 import ElegirAvatar from '../components/ElegirAvatar.astro';
 import FormEvento from '../components/FormEvento.astro';
+import FormPapel from '../components/FormPapel.astro';
 import CambiarTurno from '../components/CambiarTurno.astro';
+import Papeles from '../components/Papeles.astro';
 import Semana from '../components/Semana.astro';
 import TerapiaDetalle from '../components/TerapiaDetalle.astro';
 import Terapias from '../components/Terapias.astro';
 import type { Familia } from '../lib/familia';
 import { sumarDias } from '../lib/fechas';
+import { filtroTitularValido, type Papel, type TipoPapel } from '../lib/papeles';
 import type { Dia, MisTerapias, Terapia, Turno } from '../lib/terapias';
 
 export const prerender = false;
@@ -82,7 +85,55 @@ const conAvatares: Familia = {
 const conEventos: Dia[] = conCambios.map((d) => ({ ...d, ocurrencias: [...d.ocurrencias] }));
 conEventos[4].todo_el_dia = [{ clase: 'evento_fecha', id: 'f1', titulo: 'Acto de fin de año', fecha: sumarDias(LUNES, 4), hora: null, todo_el_dia: true, nota: null, hijo_id: 'h1', hijo: 'Mora', quien: 'Laura', quien_avatar: 'buho' }];
 conEventos[5].ocurrencias = [{ clase: 'evento_fecha', evento_id: 'f2', id: 'f2', inicio: '17:00', titulo: 'Cumple de Sofi', fecha: sumarDias(LUNES, 5), hora: '17:00', todo_el_dia: false, nota: 'Salón Pelotero, Av. Rivadavia 1234', hijo_id: 'h1', hijo: 'Mora', quien: 'Claudio', quien_avatar: 'oso' }];
+// Spec 005: papeles y vencimientos.
+const tiposPapel: TipoPapel[] = [
+  { id: 'cud', nombre: 'CUD', titular: 'hijo', ritmo: 'variable', dias_aviso: [90, 30, 7, 0], orden: 1 },
+  { id: 'resumen_historia_clinica', nombre: 'Resumen de historia clínica', titular: 'hijo', ritmo: 'anual', dias_aviso: [30, 7, 0], orden: 2 },
+  { id: 'autorizacion', nombre: 'Autorización de obra social', titular: 'terapia', ritmo: 'anual', dias_aviso: [60, 30, 7, 0], orden: 3 },
+  { id: 'titulo', nombre: 'Título habilitante', titular: 'profesional', ritmo: 'unica_vez', dias_aviso: [30, 7, 0], orden: 9 },
+  { id: 'matricula', nombre: 'Matrícula profesional', titular: 'profesional', ritmo: 'anual', dias_aviso: [30, 7, 0], orden: 13 },
+  { id: 'otro', nombre: 'Otro papel', titular: 'cualquiera', ritmo: 'variable', dias_aviso: [30, 7, 0], orden: 14 },
+];
+const papelesEjemplo: Papel[] = [
+  {
+    id: 'pp1', tipo_id: 'autorizacion', tipo: 'Autorización de obra social', nombre: 'Autorización de obra social',
+    nombre_otro: null, ritmo: 'anual', dias_aviso: [60, 30, 7, 0], titular_tipo: 'terapia',
+    hijo_id: null, terapia_id: 't1', profesional_id: null, titular: 'Terapia ocupacional', titular_detalle: 'Ana Ruiz',
+    terapia_estado: 'activa', estado: 'presentado', vence_en: sumarDias(HOY, -7), estado_vencimiento: 'vencido',
+    dias_restantes: -7, nota: 'Renovación enviada por portal OSDE', actualizado_por: 'Claudio', actualizado_en: '2026-11-20T12:00:00Z',
+  },
+  {
+    id: 'pp2', tipo_id: 'cud', tipo: 'CUD', nombre: 'CUD',
+    nombre_otro: null, ritmo: 'variable', dias_aviso: [90, 30, 7, 0], titular_tipo: 'hijo',
+    hijo_id: 'h1', terapia_id: null, profesional_id: null, titular: 'Mora', titular_detalle: null,
+    terapia_estado: null, estado: 'aprobado', vence_en: sumarDias(HOY, 18), estado_vencimiento: 'por_vencer',
+    dias_restantes: 18, nota: null, actualizado_por: 'Laura', actualizado_en: '2026-11-10T12:00:00Z',
+  },
+  {
+    id: 'pp3', tipo_id: 'otro', tipo: 'Otro papel', nombre: 'Constancia de alumno regular',
+    nombre_otro: 'Constancia de alumno regular', ritmo: 'variable', dias_aviso: [30, 7, 0], titular_tipo: 'hijo',
+    hijo_id: 'h1', terapia_id: null, profesional_id: null, titular: 'Mora', titular_detalle: null,
+    terapia_estado: null, estado: 'pendiente', vence_en: null, estado_vencimiento: 'sin_vencimiento',
+    dias_restantes: null, nota: 'Pedir en secretaría', actualizado_por: 'Claudio', actualizado_en: '2026-11-22T12:00:00Z',
+  },
+  {
+    id: 'pp4', tipo_id: 'matricula', tipo: 'Matrícula profesional', nombre: 'Matrícula profesional',
+    nombre_otro: null, ritmo: 'anual', dias_aviso: [30, 7, 0], titular_tipo: 'profesional',
+    hijo_id: null, terapia_id: null, profesional_id: 'p2', titular: 'Ana Ruiz', titular_detalle: 'Terapia ocupacional',
+    terapia_estado: null, estado: 'aprobado', vence_en: sumarDias(HOY, 210), estado_vencimiento: 'vigente',
+    dias_restantes: 210, nota: null, actualizado_por: 'Claudio', actualizado_en: '2026-09-01T12:00:00Z',
+  },
+  {
+    id: 'pp5', tipo_id: 'titulo', tipo: 'Título habilitante', nombre: 'Título habilitante',
+    nombre_otro: null, ritmo: 'unica_vez', dias_aviso: [30, 7, 0], titular_tipo: 'profesional',
+    hijo_id: null, terapia_id: null, profesional_id: 'p2', titular: 'Ana Ruiz', titular_detalle: 'Terapia ocupacional',
+    terapia_estado: null, estado: 'aprobado', vence_en: null, estado_vencimiento: 'sin_vencimiento',
+    dias_restantes: null, nota: null, actualizado_por: 'Laura', actualizado_en: '2026-03-01T12:00:00Z',
+  },
+];
+const filtroPapeles = filtroTitularValido(Astro.url.searchParams.get('titular'));
 const seccion = pantalla === 'semana-con-eventos' || pantalla === 'evento-nuevo' ? 'semana'
+  : pantalla === 'papeles-lista' || pantalla === 'papel-nuevo' || pantalla === 'papel-renovar' ? 'papeles'
   : pantalla === 'galeria-avatares' || pantalla === 'familia-con-avatares' ? 'familia'
   : pantalla === 'semana' || pantalla === 'semana-vacia' || pantalla === 'semana-con-cambios' || pantalla === 'cambiar-turno' ? 'semana'
   : pantalla?.startsWith('avisos') ? 'familia'
@@ -98,8 +149,8 @@ const seccion = pantalla === 'semana-con-eventos' || pantalla === 'evento-nuevo'
   {pantalla === 'invitacion-vencida' && <Invitacion inv={{ familia: 'Los García', invita: 'Claudio', vigente: false }} next="/invitacion/x" conSesion={false} />}
   {pantalla === 'semana' && <Semana lunes={LUNES} hoy={HOY} dias={dias} hayTerapias />}
   {pantalla === 'semana-vacia' && <Semana lunes={LUNES} hoy={HOY} dias={dias.map((d) => ({ ...d, ocurrencias: [] }))} hayTerapias={false} />}
-  {pantalla === 'terapias' && <Terapias datos={datos} hijos={familia.hijos} hoy={HOY} />}
-  {pantalla === 'terapia-detalle' && <TerapiaDetalle t={to} profesionales={datos.profesionales} tipos={tipos} hoy={HOY} />}
+  {pantalla === 'terapias' && <Terapias datos={datos} hijos={familia.hijos} hoy={HOY} papeles={papelesEjemplo} />}
+  {pantalla === 'terapia-detalle' && <TerapiaDetalle t={to} profesionales={datos.profesionales} tipos={tipos} hoy={HOY} papeles={papelesEjemplo.filter((p) => p.terapia_id === 't1')} />}
   {pantalla === 'semana-con-cambios' && <Semana lunes={LUNES} hoy={HOY} dias={conCambios} hayTerapias />}
   {pantalla === 'cambiar-turno' && <CambiarTurno t={turno} />}
   {pantalla === 'avisos' && <Avisos estado={estadoAvisos} vapidPublica="ejemplo" pasoForzado="activo" />}
@@ -113,4 +164,7 @@ const seccion = pantalla === 'semana-con-eventos' || pantalla === 'evento-nuevo'
     </>
   )}
   {pantalla === 'avisos-iphone' && <Avisos estado={estadoAvisos.map((a) => ({ ...a, activos: !a.soy_yo }))} vapidPublica="ejemplo" pasoForzado="iphone" />}
+  {pantalla === 'papeles-lista' && <Papeles papeles={papelesEjemplo} filtro={filtroPapeles} />}
+  {pantalla === 'papel-nuevo' && <FormPapel papel={null} tipos={tiposPapel} hijos={familia.hijos} terapias={datos.terapias} profesionales={datos.profesionales} hoy={HOY} precarga={{ tipo_id: 'otro', titular: 'hijo:h1' }} />}
+  {pantalla === 'papel-renovar' && <FormPapel papel={papelesEjemplo[1]} tipos={tiposPapel} hijos={familia.hijos} terapias={datos.terapias} profesionales={datos.profesionales} hoy={HOY} />}
 </App>

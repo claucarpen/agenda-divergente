@@ -86,3 +86,9 @@ Los recordatorios (10 minutos antes de cada turno o evento, y a las 20:00 de la 
 4. Comprobar: en Supabase → Integrations → Cron, el trabajo `recordatorios` corre cada minuto con estado *succeeded*.
 
 Para rotar el secreto: cambiar `CRON_SECRET` en Vercel, desplegar y volver a correr el paso 3. Cada adulto puede apagar sus recordatorios en Familia → Avisos.
+
+## Migración 005
+
+Después de la 004, en Supabase → SQL Editor, pegar y correr completo `supabase/migrations/005_papeles.sql`. Crea el catálogo de tipos de papel (con `dias_aviso` configurable por fila), la tabla `papeles` con Row Level Security, las funciones de gestión y actualiza `tomar_recordatorios` para incluir el aviso diario agrupado de vencimientos a las 09:00 (hora argentina).
+
+No hace falta crear otro trabajo de `pg_cron`: el reloj `recordatorios` configurado en la Migración 004 ya llama a `tomar_recordatorios` y cubre también los vencimientos diarios. Se corre una sola vez.

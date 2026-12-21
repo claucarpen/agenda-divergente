@@ -3,11 +3,12 @@
 import CamposFranja from './CamposFranja.astro';
 import { DIAS, fechaCorta, sumarDias } from '../lib/fechas';
 import { describirCambio } from '../lib/cambios';
+import { nombreEstadoGestion, textoVencimiento, type Papel } from '../lib/papeles';
 import type { Cambio, Profesional, Terapia, TipoTerapia } from '../lib/terapias';
 import { MODALIDADES, dondeEs } from '../lib/terapias';
 
-interface Props { t: Terapia; profesionales: Profesional[]; tipos: TipoTerapia[]; hoy: string; cambios?: Cambio[]; error?: string | null }
-const { t, profesionales, tipos, hoy, cambios = [], error = null } = Astro.props;
+interface Props { t: Terapia; profesionales: Profesional[]; tipos: TipoTerapia[]; hoy: string; cambios?: Cambio[]; papeles?: Papel[]; error?: string | null }
+const { t, profesionales, tipos, hoy, cambios = [], papeles = [], error = null } = Astro.props;
 const activa = t.estado === 'activa';
 const finHorario = (duracion: number, hora: string) => {
   const [h, m] = hora.split(':').map(Number);
@@ -71,6 +72,31 @@ const finHorario = (duracion: number, hora: string) => {
     </ul>
   </section>
 )}
+
+<section class="tarjeta" aria-labelledby="t-papeles">
+  <h2 class="titulo" id="t-papeles">Papeles</h2>
+  {papeles.length === 0 ? (
+    <p class="apoyo">Todavía no hay papeles cargados para esta terapia.</p>
+  ) : (
+    <ul class="lista">
+      {papeles.map((p) => (
+        <li>
+          <a class="item tarjeta-link" href={`/papel?id=${p.id}`}>
+            <span class="item-texto">
+              <strong>{p.nombre}</strong>
+              <span class="papel-badges">
+                <span class={`etiqueta etiqueta-venc-${p.estado_vencimiento}`}>{textoVencimiento(p)}</span>
+                <span class={`etiqueta-gestion etiqueta-gestion-${p.estado}`}>{nombreEstadoGestion(p.estado)}</span>
+              </span>
+            </span>
+            <span class="item-acciones" aria-hidden="true">›</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  )}
+  <a class="boton boton-contorno boton-ancho" href={`/papel?terapia=${t.id}`}>+ Agregar papel</a>
+</section>
 
 {activa && (
   <section class="tarjeta" aria-labelledby="t-editar">

@@ -1,0 +1,68 @@
+---
+// `/papeles` (spec 005): lista ordenada por urgencia con filtro por titular (sin JS).
+import { fechaCorta } from '../lib/fechas';
+import {
+  FILTROS_TITULAR, filtrarPapeles, nombreEstadoGestion, textoTitularLinea, textoVencimiento,
+  type Papel, type TitularTipo,
+} from '../lib/papeles';
+
+interface Props { papeles: Papel[]; filtro: 'todos' | TitularTipo }
+const { papeles, filtro } = Astro.props;
+const visibles = filtrarPapeles(papeles, filtro);
+const contar = (f: 'todos' | TitularTipo) => filtrarPapeles(papeles, f).length;
+const hrefFiltro = (f: 'todos' | TitularTipo) => (f === 'todos' ? '/papeles' : `/papeles?titular=${f}`);
+const resumenFecha = (p: Papel) => {
+  if (!p.vence_en) return 'Sin fecha de vencimiento';
+  return p.estado_vencimiento === 'vencido'
+    ? `Venció el ${fechaCorta(p.vence_en)}`
+    : `Vence el ${fechaCorta(p.vence_en)}`;
+};
+---
+<section>
+  <h1 class="titular">Papeles</h1>
+  <p class="apoyo">Fechas, vencimientos y estado de trámite. Solo registro: no subas archivos ni datos clínicos.</p>
+</section>
+
+<a class="boton boton-relleno boton-ancho" href="/papel">+ Agregar papel</a>
+
+<nav class="papeles-filtros" aria-label="Filtrar por titular">
+  {FILTROS_TITULAR.map((f) => (
+    <a class:list={['filtro-chip', { activo: f.id === filtro }]} href={hrefFiltro(f.id)} aria-current={f.id === filtro ? 'page' : undefined}>
+      {f.nombre} ({contar(f.id)})
+    </a>
+  ))}
+</nav>
+
+{visibles.length === 0 ? (
+  <section class="tarjeta">
+    <h2 class="titulo">{papeles.length === 0 ? 'Todavía no cargaste papeles' : 'Sin papeles en este filtro'}</h2>
+    <p class="apoyo">
+      {papeles.length === 0
+        ? 'Cargá el CUD, las autorizaciones o los papeles de cada profesional para recibir un aviso diario a las 09:00 cuando se acerque un vencimiento.'
+        : 'Probá con "Todos" o agregá un papel nuevo.'}
+    </p>
+    {filtro !== 'todos' && <a class="boton boton-contorno" href="/papeles">Ver todos</a>}
+  </section>
+) : (
+  <ul class="lista">
+    {visibles.map((p) => (
+      <li>
+        <a class={`papel-item venc-${p.estado_vencimiento}`} href={`/papel?id=${p.id}`}>
+          <div class="papel-cabeza">
+            <span class="item-texto">
+              <strong>{p.nombre}</strong>
+              <span class="apoyo chico">{textoTitularLinea(p)}</span>
+            </span>
+            <span aria-hidden="true">›</span>
+          </div>
+          <div class="papel-badges">
+            <span class={`etiqueta etiqueta-venc-${p.estado_vencimiento}`}>{textoVencimiento(p)}</span>
+            <span class={`etiqueta-gestion etiqueta-gestion-${p.estado}`}>Trámite: {nombreEstadoGestion(p.estado)}</span>
+          </div>
+          <p class="apoyo chico">{resumenFecha(p)}</p>
+          {p.nota && <p class="apoyo chico">{p.nota}</p>}
+        </a>
+      </li>
+    ))}
+  </ul>
+)}

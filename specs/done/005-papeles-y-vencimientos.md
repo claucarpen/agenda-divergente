@@ -1,5 +1,5 @@
 ---
-status: aprobada
+status: implementada
 depends_on: [004]
 ---
 
@@ -201,3 +201,71 @@ cargados empezarán a recibir el aviso diario real a las 09:00.
 | Aviso inmediato al cargar o renovar un papel | Un adulto reporta que el otro no se entera cuando un papel pasa a `presentado` |
 | Integración con el portal de OSDE | Nunca en la v1–v2 (regla de producto: complementa, no reemplaza) |
 | Ciclo mensual de facturas | Es la v2 |
+
+## Evidencia de implementación (2026-12-20)
+
+Rama `spec/005-papeles-y-vencimientos`. Decisiones registradas en `decisions.md` (2026-12-20):
+`[ui]` etiquetas de vencimiento rellenas con acento lateral y etiquetas de trámite en contorno,
+`[avisos]` aviso diario agrupado con los dos más urgentes y tope de 160 caracteres, y `[ui]` fila
+apilada debajo de 480 px para evitar recorte en campos `date`.
+
+### `evals/run.sh`
+
+Corrido con `CHROMIUM_PATH=/Users/claudio/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell ./evals/run.sh` (código de salida 0):
+
+```
+PASS 001·C0 Postgres embebido + shim de Supabase
+PASS 001·C1 el proyecto compila
+PASS 001·C2 migración: 7 tablas con RLS, 8 funciones security definer, sin datos prohibidos
+PASS 001·C3 a 005·C3 reglas y seguridad en la base
+     |       Tests  98 passed (98)
+PASS 001·C4 a 005·C4 WhatsApp, fechas, avisos y recordatorios (Vitest)
+     |       Tests  30 passed (30)
+PASS 001·C5 a 005·C5 sin sesión, instalable y sin scroll horizontal (Playwright)
+     |   19 passed (2.2s)
+PASS 001·C6 la vista previa no llega a producción
+PASS 001·C7 sin secretos
+PASS 001·C8 (parte automática) contraste AA de todos los pares, claro y oscuro
+PASS 001·C9 README con las secciones del operador
+PASS 002·C2 migración: 5 tablas con RLS, 12 funciones security definer, sin datos prohibidos ni drops
+PASS 002·C9 README con la sección Migración 002
+PASS 003·C0 Web Push cifrado con VAPID hacia un servicio de push falso
+PASS 003·C2 migración: 2 tablas con RLS, 9 funciones security definer, destinatarios sin email
+PASS 003·C7 sin claves VAPID privadas en el repo ni en el navegador
+PASS 003·C9 README con Avisos y Migración 003
+PASS 004·C0 el reloj exige el secreto, no repite recordatorios y el endpoint responde 401 sin header
+PASS 004·C2 migración: 3 tablas con RLS, 7 funciones security definer, solo tomar_recordatorios para anon, sin archivos
+PASS 004·C7 el secreto del reloj no está en el repo y el SQL de pg_cron lo recibe como parámetro
+PASS 004·C9 README con Migración 004 y Recordatorios
+PASS 005·C2 migración: 2 tablas con RLS, 8 funciones nuevas + tomar_recordatorios, solo tomar_recordatorios para anon, sin columnas prohibidas
+PASS 005·C9 README con la sección Migración 005
+
+22 pasan, 0 fallan
+```
+
+### Contraste AA (`node scripts/contraste.mjs`)
+
+Todos los pares nuevos de la spec 005 pasan ≥ 4,5:1 en claro y oscuro (mínimo `6.35:1` en claro:
+`primary` sobre `surface`; mínimo `7.24:1` en oscuro: `on-secondary-container` sobre
+`secondary-container`).
+
+### C8 — rúbrica
+
+Capturas en `docs/capturas/005/` (3 pantallas a 375 px claro/oscuro y 1280 px claro:
+`papeles-lista`, `papel-nuevo`, `papel-renovar`), revisadas visualmente.
+
+1. En `/papeles`, los vencidos (borde izquierdo rojo + etiqueta rellena `error`) y por vencer
+   (borde + etiqueta `tertiary-container`) se distinguen de un vistazo de vigentes y sin
+   vencimiento; el estado de trámite (`Trámite: Pendiente` / `Presentado` / `Aprobado`) se lee en
+   pill separado sin confundirse con el vencimiento. ✓
+2. En `/papel` con tipo `"Otro papel"`, el campo de nombre corto (`maxlength="50"`) y el aviso
+   destacado `"No escribas diagnósticos ni datos clínicos."` aparecen antes del botón
+   `Guardar papel`. En la primera revisión se detectó recorte de `dd/mm/yyyy` y truncado del
+   `<select>` a 375 px; se corrigieron con `.fila-campos-resp` y quitando el paréntesis redundante,
+   verificado en las nuevas capturas. ✓
+3. En `/papel` al renovar, `"Renovar"` (solo `Pendiente` / `Presentado`, avisando que la fecha
+   vigente se mantiene) y `"Marcar aprobado"` (con nueva fecha obligatoria solo en ritmo
+   anual/semestral) son tarjetas separadas y explícitas. ✓
+4. La barra inferior con 4 destinos (`Semana`, `Terapias`, `Papeles`, `Familia`) entra cómoda a
+   375 px sin scroll horizontal, con área táctil de 56 px (≥ 48 px), lenguaje Material 3,
+   contraste AA y español rioplatense. ✓
