@@ -5,6 +5,7 @@ import Terapias from '../../components/Terapias.astro';
 import { avisarFamilia } from '../../lib/avisar-familia';
 import { textoDeError } from '../../lib/errores';
 import { hoyEnArgentina } from '../../lib/fechas';
+import type { Papel } from '../../lib/papeles';
 import { campo, campoNumero, exigirFamilia, miNombre } from '../../lib/sesion';
 import type { MisTerapias } from '../../lib/terapias';
 import { avisoEvento, avisoHorario } from '../../lib/textos-aviso';
@@ -66,13 +67,14 @@ if (Astro.request.method === 'POST') {
   }
 }
 
-const m = await supabase.rpc('mis_terapias');
+const [m, rp] = await Promise.all([supabase.rpc('mis_terapias'), supabase.rpc('mis_papeles')]);
 if (m.error) Astro.response.status = 503;
+const papeles = rp.error ? [] : ((rp.data ?? []) as Papel[]);
 ---
 <App titulo="Terapias" conSesion seccion="terapias">
   {m.error ? (
     <section class="tarjeta"><h1 class="titulo">Algo falló</h1><p class="apoyo">No pudimos cargar las terapias. Probá de nuevo en un rato.</p></section>
   ) : (
-    <Terapias datos={m.data as MisTerapias} hijos={familia.hijos} hoy={hoyEnArgentina()} error={error} />
+    <Terapias datos={m.data as MisTerapias} hijos={familia.hijos} hoy={hoyEnArgentina()} papeles={papeles} error={error} />
   )}
 </App>

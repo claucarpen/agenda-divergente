@@ -5,6 +5,7 @@ import TerapiaDetalle from '../../components/TerapiaDetalle.astro';
 import { avisarFamilia } from '../../lib/avisar-familia';
 import { claveDeError, textoDeError } from '../../lib/errores';
 import { hoyEnArgentina } from '../../lib/fechas';
+import type { Papel } from '../../lib/papeles';
 import { campo, campoNumero, exigirFamilia, miNombre } from '../../lib/sesion';
 import type { Cambio, MisTerapias, Terapia } from '../../lib/terapias';
 import { avisoAnular, avisoHorario, avisoTerminar, type Aviso } from '../../lib/textos-aviso';
@@ -65,20 +66,24 @@ let estado: 'ok' | 'no_existe' | 'falla' = 'no_existe';
 let t: Terapia | null = null;
 let datos: MisTerapias | null = null;
 let cambios: Cambio[] = [];
+let papeles: Papel[] = [];
 if (UUID_RE.test(id ?? '')) {
-  const [rt, rm, rc] = await Promise.all([supabase.rpc('terapia', { id }), supabase.rpc('mis_terapias'), supabase.rpc('cambios_vigentes')]);
+  const [rt, rm, rc, rp] = await Promise.all([
+    supabase.rpc('terapia', { id }), supabase.rpc('mis_terapias'), supabase.rpc('cambios_vigentes'), supabase.rpc('mis_papeles'),
+  ]);
   if (claveDeError(rt.error) === 'ajeno') estado = 'no_existe';
   else if (rt.error || rm.error) estado = 'falla';
   else {
     estado = 'ok'; t = rt.data as Terapia; datos = rm.data as MisTerapias;
     cambios = ((rc.data ?? []) as Cambio[]).filter((c) => c.terapia_id === id);
+    papeles = rp.error ? [] : ((rp.data ?? []) as Papel[]).filter((p) => p.terapia_id === id);
   }
 }
 if (estado === 'no_existe') Astro.response.status = 404;
 if (estado === 'falla') Astro.response.status = 503;
 ---
 <App titulo={t?.tipo ?? 'Terapia'} conSesion seccion="terapias">
-  {estado === 'ok' && t && datos && <TerapiaDetalle t={t} profesionales={datos.profesionales} tipos={datos.tipos} hoy={hoyEnArgentina()} cambios={cambios} error={error} />}
+  {estado === 'ok' && t && datos && <TerapiaDetalle t={t} profesionales={datos.profesionales} tipos={datos.tipos} hoy={hoyEnArgentina()} cambios={cambios} papeles={papeles} error={error} />}
   {estado === 'no_existe' && (
     <section class="tarjeta"><h1 class="titulo">No encontramos esa terapia</h1><a class="boton boton-contorno" href="/terapias">Ir a Terapias</a></section>
   )}

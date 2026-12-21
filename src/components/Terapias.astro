@@ -3,11 +3,14 @@
 import CamposFranja from './CamposFranja.astro';
 import type { Hijo } from '../lib/familia';
 import { DIAS, DIAS_CORTOS, fechaCorta } from '../lib/fechas';
+import type { Papel } from '../lib/papeles';
+import { textoVencimiento } from '../lib/papeles';
 import type { MisTerapias } from '../lib/terapias';
 import { MODALIDADES, dondeEs } from '../lib/terapias';
 
-interface Props { datos: MisTerapias; hijos: Hijo[]; hoy: string; error?: string | null }
-const { datos, hijos, hoy, error = null } = Astro.props;
+interface Props { datos: MisTerapias; hijos: Hijo[]; hoy: string; papeles?: Papel[]; error?: string | null }
+const { datos, hijos, hoy, papeles = [], error = null } = Astro.props;
+const papelesDeProfesional = (id: string) => papeles.filter((p) => p.profesional_id === id);
 const activas = datos.terapias.filter((t) => t.estado === 'activa');
 const terminadas = datos.terapias.filter((t) => t.estado === 'terminada');
 const sinProfesionales = datos.profesionales.length === 0;
@@ -109,13 +112,31 @@ const resumenHorarios = (hs: { dia_semana: number; hora: string }[]) =>
   <h2 class="titulo" id="t-profesionales">Profesionales</h2>
   {sinProfesionales && <p class="apoyo">Todavía no cargaste profesionales.</p>}
   <ul class="lista">
-    {datos.profesionales.map((p) => (
-      <li class="item">
-        <span class="avatar" aria-hidden="true">{p.nombre.charAt(0).toUpperCase()}</span>
-        <span class="item-texto"><strong>{p.nombre}</strong><span class="apoyo">{p.tipo}{p.fuera_de_cartilla ? ' · Fuera de cartilla' : ''}</span></span>
-        {p.telefono && <span class="item-acciones"><a class="boton boton-texto" href={`tel:${p.telefono.replace(/[^0-9+]/g, '')}`}>Llamar</a></span>}
-      </li>
-    ))}
+    {datos.profesionales.map((p) => {
+      const delProf = papelesDeProfesional(p.id);
+      const primero = delProf[0];
+      return (
+        <li class="prof-item">
+          <div class="prof-cabeza">
+            <span class="avatar" aria-hidden="true">{p.nombre.charAt(0).toUpperCase()}</span>
+            <span class="item-texto"><strong>{p.nombre}</strong><span class="apoyo">{p.tipo}{p.fuera_de_cartilla ? ' · Fuera de cartilla' : ''}</span></span>
+            {p.telefono && <span class="item-acciones"><a class="boton boton-texto" href={`tel:${p.telefono.replace(/[^0-9+]/g, '')}`}>Llamar</a></span>}
+          </div>
+          <div class="prof-papeles">
+            {delProf.length > 0 && primero ? (
+              <a class="prof-papeles-link" href="/papeles?titular=profesional">
+                {delProf.length === 1 ? '1 papel' : `${delProf.length} papeles`}
+                {' · '}
+                <span class={`etiqueta etiqueta-venc-${primero.estado_vencimiento}`}>{textoVencimiento(primero)}</span>
+              </a>
+            ) : (
+              <span class="apoyo chico">Sin papeles cargados</span>
+            )}
+            <a class="boton boton-texto prof-papeles-agregar" href={`/papel?profesional=${p.id}`}>+ Agregar papel</a>
+          </div>
+        </li>
+      );
+    })}
   </ul>
   <details class="desplegable" open={sinProfesionales}>
     <summary class="boton boton-contorno boton-ancho">Agregar profesional</summary>

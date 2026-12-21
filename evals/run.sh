@@ -44,19 +44,19 @@ c2_migracion() {
 
 c3_base() {
   local out
-  if out=$(npm run -s test:db 2>&1); then ok "001·C3 a 004·C3 reglas y seguridad en la base"; ev "$(printf '%s' "$out" | grep -E 'Tests ')"
+  if out=$(npm run -s test:db 2>&1); then ok "001·C3 a 005·C3 reglas y seguridad en la base"; ev "$(printf '%s' "$out" | grep -E 'Tests ')"
   else ko "001·C3 reglas y seguridad en la base"; ev "$(printf '%s' "$out" | grep -E 'FAIL|Error|Tests ' | head -8)"; fi
 }
 
 c4_whatsapp() {
   local out
-  if out=$(npm test 2>&1); then ok "001·C4 a 004·C4 WhatsApp, fechas, avisos y recordatorios (Vitest)"; ev "$(printf '%s' "$out" | grep -E 'Tests ')"
+  if out=$(npm test 2>&1); then ok "001·C4 a 005·C4 WhatsApp, fechas, avisos y recordatorios (Vitest)"; ev "$(printf '%s' "$out" | grep -E 'Tests ')"
   else ko "001·C4 Vitest"; ev "$(printf '%s' "$out" | tail -8)"; fi
 }
 
 c5_sin_sesion() {
   local out
-  if out=$(npx playwright test --config playwright.app.config.ts 2>&1); then ok "001·C5 a 004·C5 sin sesión, instalable y sin scroll horizontal (Playwright)"; ev "$(printf '%s' "$out" | grep -E 'passed')"
+  if out=$(npx playwright test --config playwright.app.config.ts 2>&1); then ok "001·C5 a 005·C5 sin sesión, instalable y sin scroll horizontal (Playwright)"; ev "$(printf '%s' "$out" | grep -E 'passed')"
   else ko "001·C5 páginas sin sesión"; ev "$(printf '%s' "$out" | tail -8)"; fi
 }
 
@@ -200,6 +200,52 @@ c9_004_readme() {
   if [ -z "$miss" ]; then ok "004·C9 README con Migración 004 y Recordatorios"; else ko "004·C9 faltan secciones:$miss"; fi
 }
 
+# --- Spec 005: papeles y vencimientos ---------------------------------------------------------------
+
+MIG5=supabase/migrations/005_papeles.sql
+
+c2_005_migracion() {
+  [ -f "$MIG5" ] || { ko "005·C2 falta $MIG5"; return; }
+  local flat miss="" t f anon cols
+  flat=$(tr '\n' ' ' < "$MIG5" | tr -s ' ' | tr 'A-Z' 'a-z')
+  for t in tipos_papel papeles; do
+    printf '%s' "$flat" | grep -q "create table public.$t (" || miss="$miss tabla:$t"
+    printf '%s' "$flat" | grep -q "alter table public.$t enable row level security" || miss="$miss rls:$t"
+  done
+  for f in tipos_papel mis_papeles papel agregar_papel editar_papel renovar_papel aprobar_papel quitar_papel tomar_recordatorios; do
+    printf '%s' "$flat" | grep -qE "create (or replace )?function public\.$f\([^;]*security definer set search_path = ''" || miss="$miss funcion:$f"
+  done
+  anon=$(grep -E '^grant execute .* to (anon|anon, authenticated);' "$MIG5" | grep -v 'invitacion_publica' | grep -oE 'public\.[a-z_]+')
+  [ "$anon" = "public.tomar_recordatorios" ] || miss="$miss anon:[$anon]"
+  printf '%s' "$flat" | grep -qE "create policy [^;]* for (insert|update|delete|all) [^;]*to authenticated" && miss="$miss policy-escritura"
+  grep -qiE 'drop (table|schema)' "$MIG5" && miss="$miss drop"
+  # Verifica SOLO los nombres de columna (y tipo bytea) dentro de `create table`, excluyendo comentarios e `insert into`.
+  cols=$(node -e '
+    const fs = require("fs");
+    let sql = fs.readFileSync(process.argv[1], "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/--[^\n]*/g, " ");
+    const bad = /(bytea|_url|archivo|pdf|diagnost|informe)/i;
+    const hits = [];
+    for (const m of sql.matchAll(/create\s+table\s+public\.(\w+)\s*\(([\s\S]*?)\)\s*;/gi)) {
+      const table = m[1];
+      for (const rawLine of m[2].split(/\n/)) {
+        const line = rawLine.trim();
+        if (!line || /^(check|primary|unique|foreign|constraint)\b/i.test(line)) continue;
+        const col = line.split(/\s+/)[0];
+        if (bad.test(col) || /\bbytea\b/i.test(line)) hits.push(`${table}.${col}`);
+      }
+    }
+    if (hits.length) console.log(hits.join(","));
+  ' "$MIG5")
+  [ -z "$cols" ] || miss="$miss col-prohibida:[$cols]"
+  if [ -z "$miss" ]; then ok "005·C2 migración: 2 tablas con RLS, 8 funciones nuevas + tomar_recordatorios, solo tomar_recordatorios para anon, sin columnas prohibidas"; else ko "005·C2 migración:$miss"; fi
+}
+
+c9_005_readme() {
+  if grep -q '^## Migración 005' README.md; then ok "005·C9 README con la sección Migración 005"; else ko "005·C9 falta la sección Migración 005"; fi
+}
+
 c0_paso0
 c1_build
 c2_migracion
@@ -220,6 +266,8 @@ c0_004_reloj
 c2_004_migracion
 c7_004_cron
 c9_004_readme
+c2_005_migracion
+c9_005_readme
 
 printf '\n%d pasan, %d fallan\n' "$passed" "$failed"
 [ "$failed" -eq 0 ]

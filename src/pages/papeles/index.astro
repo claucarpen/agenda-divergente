@@ -1,0 +1,24 @@
+---
+// `/papeles` (spec 005): lista ordenada por urgencia con filtro por titular.
+import App from '../../layouts/App.astro';
+import Papeles from '../../components/Papeles.astro';
+import { filtroTitularValido, type Papel } from '../../lib/papeles';
+import { exigirFamilia } from '../../lib/sesion';
+
+export const prerender = false;
+
+const ctx = await exigirFamilia(Astro);
+if (!ctx.ok) return ctx.respuesta;
+const { supabase } = ctx;
+
+const filtro = filtroTitularValido(Astro.url.searchParams.get('titular'));
+const r = await supabase.rpc('mis_papeles');
+if (r.error) Astro.response.status = 503;
+---
+<App titulo="Papeles" conSesion seccion="papeles">
+  {r.error ? (
+    <section class="tarjeta"><h1 class="titulo">Algo falló</h1><p class="apoyo">No pudimos cargar los papeles. Probá de nuevo en un rato.</p></section>
+  ) : (
+    <Papeles papeles={(r.data ?? []) as Papel[]} filtro={filtro} />
+  )}
+</App>

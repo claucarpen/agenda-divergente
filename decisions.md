@@ -118,3 +118,27 @@
 **Qué se decide**: `tomar_recordatorios` pasa `ahora` a `timestamp` local con `at time zone 'America/Argentina/Buenos_Aires'` y lo compara con `fecha + hora` de cada turno o evento. Ventana: `(ahora, ahora + 10 min]`; la clave de `recordatorios_enviados` evita repetir.
 **Por qué**: los horarios se guardan como hora local sin zona (spec 002). La ventana de 10 minutos tolera que el reloj se saltee un minuto sin mandar dos veces.
 **La invalidaría**: familias en otra zona horaria.
+
+## 2026-12-20 · [ui] Etiquetas de vencimiento rellenas con acento lateral y etiquetas de trámite en contorno
+
+**Qué se decide**: en `/papeles`, cada tarjeta diferencia vencimiento (borde izquierdo de 6 px + etiqueta rellena: `error` para vencido, `tertiary-container` para por vencer, `primary-container` para vigente, `surface-container-high` para sin vencimiento) de gestión (etiqueta en pill con prefijo `Trámite:`: contorno `outline` para pendiente, `secondary-container` para presentado, contorno `primary` para aprobado).
+**Por qué**: el color y la forma separan de un vistazo qué vence pronto de en qué paso está el trámite, incluso para quien recorre la lista rápido en 375 px; todos los pares pasan AA (`>= 6,35:1`) en claro y oscuro en `scripts/contraste.mjs`.
+**La invalidaría**: que en el uso real se confundan ambos estados o un par baje de 4,5:1 al cambiar la semilla.
+
+## 2026-12-20 · [avisos] El aviso diario agrupado muestra los dos más urgentes y recorta a 160 caracteres
+
+**Qué se decide**: `avisoVencimientos` ordena por `dias` ascendente (y luego `papel`), muestra los dos primeros (`"N papeles para revisar: <p1> (<cuando>), <p2> (<cuando>) y K más"`), omite el contexto en mensajes agrupados y recorta nombres largos a 32 y el cuerpo total a 160 caracteres.
+**Por qué**: en la pantalla bloqueada del celular un push largo se corta y pierde el contador de pendientes; los nombres del catálogo (hasta `"Inscripción en Superintendencia"`) entran enteros dentro del tope.
+**La invalidaría**: que falte saber a qué terapia o profesional pertenece un papel en un aviso agrupado con dos vencimientos del mismo tipo.
+
+## 2026-12-20 · [ui] Fila de estado y fecha de vencimiento apilada debajo de 480 px
+
+**Qué se decide**: `.fila-campos-resp` apila sus dos campos a una columna en pantallas menores a 480 px y recién pasa a dos columnas en pantallas más anchas.
+**Por qué**: en 375 px, el selector nativo `input[type="date"]` (`dd/mm/yyyy`) junto a un `select` recortaba el último dígito del año; apilarlo evita el recorte sin tocar los demás formularios.
+**La invalidaría**: un navegador donde un campo de fecha a ancho completo siga recortando el placeholder.
+
+## 2026-12-20 · [datos] Papeles aprobados anuales o semestrales exigen `vence_en` en alta y edición, admitiendo fechas pasadas
+
+**Qué se decide**: `agregar_papel` y `editar_papel` exigen `vence_en` (`vence_en_requerida`) cuando el papel queda `aprobado` y su tipo tiene ritmo `anual` o `semestral`, pero permiten fechas pasadas. `aprobar_papel` mantiene la regla de fecha estrictamente futura. Si un papel `anual`/`semestral` está `pendiente` o `presentado` sin fecha, la UI muestra `"Falta la fecha"`.
+**Por qué**: un papel de renovación periódica aprobado sin fecha nunca dispararía vencimientos ni aparecería como vencido; admitir fechas pasadas en alta y edición permite cargar papeles que ya estaban vencidos al empezar a usar la app, mientras `"Falta la fecha"` distingue los que todavía esperan carga de los que no vencen (`variable`/`unica_vez`).
+**La invalidaría**: que un tipo `anual` o `semestral` pueda aprobarse en la obra social sin fecha de vencimiento.

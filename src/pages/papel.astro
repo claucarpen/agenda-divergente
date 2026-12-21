@@ -1,0 +1,140 @@
+---
+// `/papel` (spec 005): alta con precarga (?hijo=, ?terapia=, ?profesional=) o detalle/renovación/aprobación (?id=).
+import App from '../layouts/App.astro';
+import FormPapel from '../components/FormPapel.astro';
+import { claveDeError, textoDeError } from '../lib/errores';
+import { esFechaIso, hoyEnArgentina } from '../lib/fechas';
+import type { Papel, TipoPapel } from '../lib/papeles';
+import { campo, exigirFamilia } from '../lib/sesion';
+import type { MisTerapias } from '../lib/terapias';
+
+export const prerender = false;
+
+const ctx = await exigirFamilia(Astro);
+if (!ctx.ok) return ctx.respuesta;
+const { supabase, familia } = ctx;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const hoy = hoyEnArgentina();
+const id = Astro.url.searchParams.get('id');
+const ok = Astro.url.searchParams.get('ok');
+
+const [rtipos, rter] = await Promise.all([supabase.rpc('tipos_papel'), supabase.rpc('mis_terapias')]);
+let estado: 'ok' | 'no_existe' | 'falla' = rtipos.error || rter.error ? 'falla' : 'ok';
+const tipos = (rtipos.data ?? []) as TipoPapel[];
+const datosTer = (rter.data ?? { terapias: [], profesionales: [], eventos: [], tipos: [] }) as MisTerapias;
+
+let papel: Papel | null = null;
+if (estado === 'ok' && id !== null) {
+  if (!UUID_RE.test(id)) estado = 'no_existe';
+  else {
+    const r = await supabase.rpc('papel', { id });
+    if (!r.error) papel = r.data as Papel;
+    else estado = claveDeError(r.error) === 'ajeno' ? 'no_existe' : 'falla';
+  }
+}
+
+let error: string | null = null;
+let valores: Record<string, string | null> = {};
+
+// Precarga por query solo en alta.
+const precarga: { tipo_id?: string; titular?: string } = {};
+if (!papel && estado === 'ok') {
+  const qHijo = Astro.url.searchParams.get('hijo');
+  const qTer = Astro.url.searchParams.get('terapia');
+  const qProf = Astro.url.searchParams.get('profesional');
+  if (qHijo && familia.hijos.some((h) => h.id === qHijo)) {
+    precarga.titular = `hijo:${qHijo}`;
+    precarga.tipo_id = tipos.find((t) => t.titular === 'hijo')?.id;
+  } else if (qTer && datosTer.terapias.some((t) => t.id === qTer)) {
+    precarga.titular = `terapia:${qTer}`;
+    precarga.tipo_id = tipos.find((t) => t.titular === 'terapia')?.id;
+  } else if (qProf && datosTer.profesionales.some((p) => p.id === qProf)) {
+    precarga.titular = `profesional:${qProf}`;
+    precarga.tipo_id = tipos.find((t) => t.titular === 'profesional')?.id;
+  }
+}
+
+if (estado === 'ok' && Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  const accion = f.get('accion');
+  if (accion === 'agregar' && !papel) {
+    const tipoId = campo(f, 'tipo_id');
+    const titularRaw = campo(f, 'titular') ?? '';
+    const [titTipo, titId] = titularRaw.split(':');
+    const hijoId = titTipo === 'hijo' && UUID_RE.test(titId ?? '') ? titId : null;
+    const terapiaId = titTipo === 'terapia' && UUID_RE.test(titId ?? '') ? titId : null;
+    const profesionalId = titTipo === 'profesional' && UUID_RE.test(titId ?? '') ? titId : null;
+    const estadoForm = campo(f, 'estado') ?? 'pendiente';
+    const venceEn = campo(f, 'vence_en');
+    const nombreOtro = campo(f, 'nombre_otro');
+    const nota = campo(f, 'nota');
+    valores = { tipo_id: tipoId, titular: titularRaw || null, estado: estadoForm, vence_en: venceEn, nombre_otro: nombreOtro, nota };
+    if (venceEn && !esFechaIso(venceEn)) error = textoDeError({ message: 'fecha_invalida' });
+    else {
+      const r = await supabase.rpc('agregar_papel', {
+        tipo_id: tipoId, hijo_id: hijoId, terapia_id: terapiaId, profesional_id: profesionalId,
+        estado: estadoForm, vence_en: venceEn, nombre_otro: nombreOtro, nota,
+      });
+      if (!r.error) return Astro.redirect('/papeles', 303);
+      error = textoDeError(r.error);
+    }
+  } else if (accion === 'renovar' && papel) {
+    const nuevoEstado = campo(f, 'estado');
+    const r = await supabase.rpc('renovar_papel', { id: papel.id, estado: nuevoEstado });
+    if (!r.error) return Astro.redirect(`/papel?id=${papel.id}&ok=renovado`, 303);
+    error = textoDeError(r.error);
+  } else if (accion === 'aprobar' && papel) {
+    const nuevaVence = campo(f, 'nueva_vence_en');
+    valores = { nueva_vence_en: nuevaVence };
+    if (nuevaVence && !esFechaIso(nuevaVence)) error = textoDeError({ message: 'fecha_no_futura' });
+    else {
+      const r = await supabase.rpc('aprobar_papel', { id: papel.id, nueva_vence_en: nuevaVence });
+      if (!r.error) return Astro.redirect(`/papel?id=${papel.id}&ok=aprobado`, 303);
+      error = textoDeError(r.error);
+    }
+  } else if (accion === 'editar' && papel) {
+    const nuevoEstado = campo(f, 'estado') ?? papel.estado;
+    const venceEn = campo(f, 'vence_en');
+    const nombreOtro = campo(f, 'nombre_otro');
+    const nota = campo(f, 'nota');
+    valores = { estado: nuevoEstado, vence_en: venceEn, nombre_otro: nombreOtro, nota };
+    if (venceEn && !esFechaIso(venceEn)) error = textoDeError({ message: 'fecha_invalida' });
+    else {
+      const r = await supabase.rpc('editar_papel', {
+        id: papel.id, estado: nuevoEstado, vence_en: venceEn, nombre_otro: nombreOtro, nota,
+      });
+      if (!r.error) return Astro.redirect(`/papel?id=${papel.id}&ok=editado`, 303);
+      error = textoDeError(r.error);
+    }
+  } else if (accion === 'quitar' && papel) {
+    const r = await supabase.rpc('quitar_papel', { id: papel.id });
+    if (!r.error) return Astro.redirect('/papeles', 303);
+    error = textoDeError(r.error);
+  }
+}
+
+if (estado === 'no_existe') Astro.response.status = 404;
+if (estado === 'falla') Astro.response.status = 503;
+---
+<App titulo={papel?.nombre ?? 'Agregar papel'} conSesion seccion="papeles">
+  {estado === 'ok' && (
+    <FormPapel
+      papel={papel}
+      tipos={tipos}
+      hijos={familia.hijos}
+      terapias={datosTer.terapias}
+      profesionales={datosTer.profesionales}
+      hoy={hoy}
+      error={error}
+      ok={ok}
+      valores={valores}
+      precarga={precarga}
+    />
+  )}
+  {estado === 'no_existe' && (
+    <section class="tarjeta"><h1 class="titulo">No encontramos ese papel</h1><a class="boton boton-contorno" href="/papeles">Ir a Papeles</a></section>
+  )}
+  {estado === 'falla' && (
+    <section class="tarjeta"><h1 class="titulo">Algo falló</h1><p class="apoyo">No pudimos cargar el papel. Probá de nuevo en un rato.</p></section>
+  )}
+</App>

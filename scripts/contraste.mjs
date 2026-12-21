@@ -34,6 +34,14 @@ const PARES = [
   ['on-tertiary', 'tertiary', 'franja de evento de todo el día (spec 004)'],
   ['on-secondary-container', 'secondary-container', 'personaje elegido en la galería (spec 004)'],
   ['on-surface-variant', 'surface', 'nombre de personaje en la galería (spec 004)'],
+  ['on-error', 'error', 'etiqueta de papel vencido (spec 005)'],
+  ['on-tertiary-container', 'tertiary-container', 'etiqueta de papel por vencer y aviso clínico en Otro papel (spec 005)'],
+  ['on-primary-container', 'primary-container', 'etiqueta de papel vigente (spec 005)'],
+  ['on-surface-variant', 'surface-container-high', 'etiqueta de papel sin vencimiento (spec 005)'],
+  ['on-surface-variant', 'surface', 'etiqueta de gestión Pendiente y filtro inactivo (spec 005)'],
+  ['primary', 'surface', 'etiqueta de gestión Aprobado (spec 005)'],
+  ['on-secondary-container', 'secondary-container', 'etiqueta de gestión Presentado, filtro activo y opción elegida en Renovar (spec 005)'],
+  ['on-surface', 'surface-container-low', 'título de tarjeta de papel (spec 005)'],
 ];
 let falla = false;
 for (const [nombre, t] of [['claro', leer(claro)], ['oscuro', leer(oscuro)]]) {
