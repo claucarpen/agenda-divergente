@@ -39,7 +39,7 @@ const TEXTOS: Record<string, string> = {
   titular_invalido: 'Elegí a quién corresponde este papel.',
   estado_invalido: 'Revisá el estado del trámite.',
   nombre_otro_invalido: 'Escribí un nombre corto de hasta 50 caracteres.',
-  vence_en_requerida: 'Cargá la nueva fecha de vencimiento para marcarlo aprobado.',
+  vence_en_requerida: 'Cargá la fecha de vencimiento: es obligatoria cuando este tipo de papel está aprobado.',
   fecha_no_futura: 'La nueva fecha de vencimiento tiene que ser posterior a hoy.',
 };
 

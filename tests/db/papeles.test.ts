@@ -135,6 +135,49 @@ describe('catálogo y aislamiento (005·C3)', () => {
     expect(ok.nombre).toBe('Constancia escolar');
     expect(ok.nota).toHaveLength(80);
   });
+
+  test('agregar_papel y editar_papel exigen vence_en si aprobado + anual/semestral, y permiten fechas pasadas', async () => {
+    const f = await familia();
+    const hoy = hoyAr();
+    const ayer = masDias(hoy, -1);
+    const pasado = masDias(hoy, -15);
+    const futuro = masDias(hoy, 120);
+
+    // agregar_papel: aprobado + anual/semestral sin fecha → vence_en_requerida
+    await expect(agregarPapel(f.adulto, 'autorizacion', { terapia: f.terapia, estado: 'aprobado', venceEn: null })).rejects.toThrow('vence_en_requerida');
+    await expect(agregarPapel(f.adulto, 'informe_evolutivo', { terapia: f.terapia, estado: 'aprobado', venceEn: null })).rejects.toThrow('vence_en_requerida');
+
+    // agregar_papel: aprobado + anual con fecha pasada → permitido (estado_vencimiento = 'vencido')
+    const anualVencido = await agregarPapel(f.adulto, 'autorizacion', { terapia: f.terapia, estado: 'aprobado', venceEn: ayer });
+    expect(anualVencido).toMatchObject({ estado: 'aprobado', vence_en: ayer, estado_vencimiento: 'vencido' });
+
+    // agregar_papel: aprobado + variable/unica_vez sin fecha → permitido
+    const varAprob = await agregarPapel(f.adulto, 'cud', { hijo: f.hijo, estado: 'aprobado', venceEn: null });
+    expect(varAprob).toMatchObject({ estado: 'aprobado', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+    const unicaAprob = await agregarPapel(f.adulto, 'titulo', { profesional: f.prof, estado: 'aprobado', venceEn: null });
+    expect(unicaAprob).toMatchObject({ estado: 'aprobado', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+
+    // agregar_papel: pendiente/presentado + anual sin fecha → permitido
+    const anualPend = await agregarPapel(f.adulto, 'autorizacion', { terapia: f.terapia, estado: 'pendiente', venceEn: null });
+    expect(anualPend).toMatchObject({ estado: 'pendiente', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+    const anualPres = await agregarPapel(f.adulto, 'autorizacion', { terapia: f.terapia, estado: 'presentado', venceEn: null });
+    expect(anualPres).toMatchObject({ estado: 'presentado', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+
+    // editar_papel: aprobado + anual/semestral borrando fecha → vence_en_requerida
+    const semAprob = await agregarPapel(f.adulto, 'informe_evolutivo', { terapia: f.terapia, estado: 'aprobado', venceEn: futuro });
+    await expect(uno(f.adulto, "select public.editar_papel($1, 'aprobado', null, null, null)", [anualVencido.id])).rejects.toThrow('vence_en_requerida');
+    await expect(uno(f.adulto, "select public.editar_papel($1, 'aprobado', null, null, null)", [semAprob.id])).rejects.toThrow('vence_en_requerida');
+
+    // editar_papel: aprobado + anual poniendo fecha pasada → permitido (estado_vencimiento = 'vencido')
+    const editadoPasado = (await uno(f.adulto, "select public.editar_papel($1, 'aprobado', $2, null, null) as p", [anualVencido.id, pasado])).p;
+    expect(editadoPasado).toMatchObject({ estado: 'aprobado', vence_en: pasado, estado_vencimiento: 'vencido' });
+
+    // editar_papel: aprobado + variable/unica_vez borrando fecha → permitido
+    const varSinFecha = (await uno(f.adulto, "select public.editar_papel($1, 'aprobado', null, null, null) as p", [varAprob.id])).p;
+    expect(varSinFecha).toMatchObject({ estado: 'aprobado', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+    const unicaSinFecha = (await uno(f.adulto, "select public.editar_papel($1, 'aprobado', null, null, null) as p", [unicaAprob.id])).p;
+    expect(unicaSinFecha).toMatchObject({ estado: 'aprobado', vence_en: null, estado_vencimiento: 'sin_vencimiento' });
+  });
 });
 
 describe('renovación, edición y aprobación (005·C3)', () => {

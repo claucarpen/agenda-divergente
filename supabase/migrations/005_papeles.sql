@@ -233,6 +233,10 @@ begin
     raise exception 'estado_invalido';
   end if;
 
+  if agregar_papel.estado = 'aprobado' and tp.ritmo in ('anual', 'semestral') and agregar_papel.vence_en is null then
+    raise exception 'vence_en_requerida';
+  end if;
+
   if tp.id = 'otro' then
     if no is null or char_length(no) > 50 then raise exception 'nombre_otro_invalido'; end if;
   else
@@ -266,6 +270,7 @@ declare
   fam uuid := public._exigir_familia();
   previo public.papeles%rowtype;
   nuevo_estado text;
+  ritmo_tipo text;
   no text := public._limpio(editar_papel.nombre_otro);
   n text := public._limpio(editar_papel.nota);
   p public.papeles%rowtype;
@@ -281,6 +286,11 @@ begin
   else
     if editar_papel.estado = 'aprobado' then raise exception 'estado_invalido'; end if;
     nuevo_estado := editar_papel.estado;
+  end if;
+
+  select tp.ritmo into ritmo_tipo from public.tipos_papel tp where tp.id = previo.tipo_id;
+  if nuevo_estado = 'aprobado' and ritmo_tipo in ('anual', 'semestral') and editar_papel.vence_en is null then
+    raise exception 'vence_en_requerida';
   end if;
 
   if previo.tipo_id = 'otro' then

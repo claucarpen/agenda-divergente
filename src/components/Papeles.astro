@@ -2,7 +2,7 @@
 // `/papeles` (spec 005): lista ordenada por urgencia con filtro por titular (sin JS).
 import { fechaCorta } from '../lib/fechas';
 import {
-  FILTROS_TITULAR, filtrarPapeles, nombreEstadoGestion, textoTitularLinea, textoVencimiento,
+  FILTROS_TITULAR, faltaFecha, filtrarPapeles, nombreEstadoGestion, textoTitularLinea, textoVencimiento,
   type Papel, type TitularTipo,
 } from '../lib/papeles';
 
@@ -12,7 +12,7 @@ const visibles = filtrarPapeles(papeles, filtro);
 const contar = (f: 'todos' | TitularTipo) => filtrarPapeles(papeles, f).length;
 const hrefFiltro = (f: 'todos' | TitularTipo) => (f === 'todos' ? '/papeles' : `/papeles?titular=${f}`);
 const resumenFecha = (p: Papel) => {
-  if (!p.vence_en) return 'Sin fecha de vencimiento';
+  if (!p.vence_en) return faltaFecha(p) ? 'Falta cargar la fecha de vencimiento' : 'Sin fecha de vencimiento';
   return p.estado_vencimiento === 'vencido'
     ? `Venció el ${fechaCorta(p.vence_en)}`
     : `Vence el ${fechaCorta(p.vence_en)}`;

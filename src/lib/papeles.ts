@@ -66,8 +66,16 @@ export function filtrarPapeles(papeles: Papel[], filtro: 'todos' | TitularTipo):
   return filtro === 'todos' ? papeles : papeles.filter((p) => p.titular_tipo === filtro);
 }
 
-export function textoVencimiento(p: Pick<Papel, 'estado_vencimiento' | 'dias_restantes'>): string {
-  if (p.estado_vencimiento === 'sin_vencimiento') return 'Sin vencimiento';
+export function faltaFecha(p: Pick<Papel, 'estado_vencimiento' | 'ritmo' | 'estado'>): boolean {
+  return (
+    p.estado_vencimiento === 'sin_vencimiento' &&
+    requiereVenceAlAprobar(p.ritmo) &&
+    (p.estado === 'pendiente' || p.estado === 'presentado')
+  );
+}
+
+export function textoVencimiento(p: Pick<Papel, 'estado_vencimiento' | 'dias_restantes' | 'ritmo' | 'estado'>): string {
+  if (p.estado_vencimiento === 'sin_vencimiento') return faltaFecha(p) ? 'Falta la fecha' : 'Sin vencimiento';
   if (p.estado_vencimiento === 'vigente') return 'Vigente';
   if (p.estado_vencimiento === 'vencido') {
     if (p.dias_restantes === null) return 'Vencido';

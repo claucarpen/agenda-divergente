@@ -136,3 +136,9 @@
 **Qué se decide**: `.fila-campos-resp` apila sus dos campos a una columna en pantallas menores a 480 px y recién pasa a dos columnas en pantallas más anchas.
 **Por qué**: en 375 px, el selector nativo `input[type="date"]` (`dd/mm/yyyy`) junto a un `select` recortaba el último dígito del año; apilarlo evita el recorte sin tocar los demás formularios.
 **La invalidaría**: un navegador donde un campo de fecha a ancho completo siga recortando el placeholder.
+
+## 2026-12-20 · [datos] Papeles aprobados anuales o semestrales exigen `vence_en` en alta y edición, admitiendo fechas pasadas
+
+**Qué se decide**: `agregar_papel` y `editar_papel` exigen `vence_en` (`vence_en_requerida`) cuando el papel queda `aprobado` y su tipo tiene ritmo `anual` o `semestral`, pero permiten fechas pasadas. `aprobar_papel` mantiene la regla de fecha estrictamente futura. Si un papel `anual`/`semestral` está `pendiente` o `presentado` sin fecha, la UI muestra `"Falta la fecha"`.
+**Por qué**: un papel de renovación periódica aprobado sin fecha nunca dispararía vencimientos ni aparecería como vencido; admitir fechas pasadas en alta y edición permite cargar papeles que ya estaban vencidos al empezar a usar la app, mientras `"Falta la fecha"` distingue los que todavía esperan carga de los que no vencen (`variable`/`unica_vez`).
+**La invalidaría**: que un tipo `anual` o `semestral` pueda aprobarse en la obra social sin fecha de vencimiento.

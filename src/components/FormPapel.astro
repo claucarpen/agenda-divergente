@@ -3,7 +3,7 @@
 import type { Hijo } from '../lib/familia';
 import { fechaCorta, sumarDias } from '../lib/fechas';
 import {
-  ESTADOS_GESTION, nombreEstadoGestion, requiereVenceAlAprobar, textoTitularLinea, textoVencimiento,
+  ESTADOS_GESTION, faltaFecha, nombreEstadoGestion, requiereVenceAlAprobar, textoTitularLinea, textoVencimiento,
   type Papel, type TipoPapel,
 } from '../lib/papeles';
 import type { Profesional, Terapia } from '../lib/terapias';
@@ -28,10 +28,14 @@ const {
 
 const v = (k: string, porDefecto: string | null) => (k in valores ? valores[k] : porDefecto) ?? '';
 const tipoInicial = v('tipo_id', precarga.tipo_id ?? (tipos[0]?.id ?? 'cud'));
+const tipoObjInicial = tipos.find((t) => t.id === tipoInicial) ?? tipos[0];
+const estadoInicial = v('estado', 'pendiente');
 const titularInicial = v('titular', precarga.titular ?? '');
 const esOtroInicial = tipoInicial === 'otro';
+const requiereVenceInicial = estadoInicial === 'aprobado' && !!tipoObjInicial && requiereVenceAlAprobar(tipoObjInicial.ritmo);
 const minAprobacion = sumarDias(hoy, 1);
 const requiereFechaAprobar = papel ? requiereVenceAlAprobar(papel.ritmo) : false;
+const requiereFechaEditar = papel ? papel.estado === 'aprobado' && requiereVenceAlAprobar(papel.ritmo) : false;
 const sinTitulares = hijos.length === 0 && terapias.length === 0 && profesionales.length === 0;
 const estadoRenovarInicial = papel?.estado === 'presentado' ? 'presentado' : 'pendiente';
 const mensajeOk = ok === 'renovado'
@@ -53,7 +57,11 @@ const mensajeOk = ok === 'renovado'
         <span class={`etiqueta-gestion etiqueta-gestion-${papel.estado}`}>Trámite: {nombreEstadoGestion(papel.estado)}</span>
       </div>
       <p class="apoyo chico">
-        {papel.vence_en ? `Fecha de vencimiento vigente: ${fechaCorta(papel.vence_en)}` : 'Sin fecha de vencimiento cargada'}
+        {papel.vence_en
+          ? `Fecha de vencimiento vigente: ${fechaCorta(papel.vence_en)}`
+          : faltaFecha(papel)
+            ? 'Falta cargar la fecha de vencimiento'
+            : 'Sin fecha de vencimiento cargada'}
       </p>
       {papel.nota && <p class="apoyo chico">{papel.nota}</p>}
     </>
@@ -82,7 +90,7 @@ const mensajeOk = ok === 'renovado'
       <label for="p-tipo">Tipo de papel</label>
       <select id="p-tipo" name="tipo_id" required data-tipo-papel>
         {tipos.map((t) => (
-          <option value={t.id} data-titular-regla={t.titular} selected={t.id === tipoInicial}>
+          <option value={t.id} data-titular-regla={t.titular} data-ritmo={t.ritmo} selected={t.id === tipoInicial}>
             {t.nombre}
           </option>
         ))}
@@ -142,15 +150,16 @@ const mensajeOk = ok === 'renovado'
     <div class="fila-campos-resp">
       <div class="campo">
         <label for="p-estado">Estado del trámite</label>
-        <select id="p-estado" name="estado" required>
+        <select id="p-estado" name="estado" required data-estado-papel>
           {ESTADOS_GESTION.map((e) => (
-            <option value={e.id} selected={v('estado', 'pendiente') === e.id}>{e.nombre}</option>
+            <option value={e.id} selected={estadoInicial === e.id}>{e.nombre}</option>
           ))}
         </select>
       </div>
       <div class="campo">
-        <label for="p-vence">Vence el (opcional)</label>
-        <input id="p-vence" name="vence_en" type="date" value={v('vence_en', null)} />
+        <label for="p-vence" data-label-vence>{requiereVenceInicial ? 'Vence el' : 'Vence el (opcional)'}</label>
+        <input id="p-vence" name="vence_en" type="date" required={requiereVenceInicial} value={v('vence_en', null)} data-vence-papel />
+        <p class="ayuda" data-ayuda-vence hidden={!requiereVenceInicial}>Obligatoria si ya está aprobado (puede ser una fecha pasada si ya venció).</p>
       </div>
     </div>
 
@@ -248,8 +257,11 @@ const mensajeOk = ok === 'renovado'
           )}
           {papel.estado === 'aprobado' && <input type="hidden" name="estado" value="aprobado" />}
           <div class="campo">
-            <label for="e-vence">Fecha de vencimiento (opcional)</label>
-            <input id="e-vence" name="vence_en" type="date" value={v('vence_en', papel.vence_en)} />
+            <label for="e-vence">{requiereFechaEditar ? 'Fecha de vencimiento' : 'Fecha de vencimiento (opcional)'}</label>
+            <input id="e-vence" name="vence_en" type="date" required={requiereFechaEditar} value={v('vence_en', papel.vence_en)} />
+            {requiereFechaEditar && (
+              <p class="ayuda">Obligatoria cuando este tipo de papel está aprobado (puede ser una fecha pasada si ya venció).</p>
+            )}
           </div>
           <div class="campo">
             <label for="e-nota">Nota (opcional)</label>
@@ -278,9 +290,13 @@ const mensajeOk = ok === 'renovado'
 
 <script>
   const selectTipo = document.querySelector<HTMLSelectElement>('[data-tipo-papel]');
+  const selectEstado = document.querySelector<HTMLSelectElement>('[data-estado-papel]');
   const bloqueOtro = document.querySelector<HTMLElement>('[data-bloque-otro]');
   const inputOtro = document.querySelector<HTMLInputElement>('[data-nombre-otro]');
   const selectTitular = document.querySelector<HTMLSelectElement>('[data-titular-select]');
+  const labelVence = document.querySelector<HTMLElement>('[data-label-vence]');
+  const inputVence = document.querySelector<HTMLInputElement>('[data-vence-papel]');
+  const ayudaVence = document.querySelector<HTMLElement>('[data-ayuda-vence]');
 
   function sincronizarFormulario() {
     if (!selectTipo) return;
@@ -288,6 +304,13 @@ const mensajeOk = ok === 'renovado'
     const esOtro = selectTipo.value === 'otro';
     if (bloqueOtro) bloqueOtro.hidden = !esOtro;
     if (inputOtro) inputOtro.required = esOtro;
+
+    const ritmo = opcion?.dataset.ritmo ?? '';
+    const estado = selectEstado?.value ?? 'pendiente';
+    const requiereVence = estado === 'aprobado' && (ritmo === 'anual' || ritmo === 'semestral');
+    if (inputVence) inputVence.required = requiereVence;
+    if (labelVence) labelVence.textContent = requiereVence ? 'Vence el' : 'Vence el (opcional)';
+    if (ayudaVence) ayudaVence.hidden = !requiereVence;
 
     const regla = opcion?.dataset.titularRegla ?? 'cualquiera';
     if (selectTitular) {
@@ -302,5 +325,6 @@ const mensajeOk = ok === 'renovado'
   }
 
   selectTipo?.addEventListener('change', sincronizarFormulario);
+  selectEstado?.addEventListener('change', sincronizarFormulario);
   sincronizarFormulario();
 </script>
