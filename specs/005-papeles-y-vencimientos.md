@@ -1,0 +1,202 @@
+---
+status: pendiente
+depends_on: [004]
+---
+
+# 005 — Papeles y vencimientos
+
+Llevar el control de los papeles que pide la obra social —del hijo, de cada terapia y de cada
+profesional— con sus fechas de vencimiento, su estado de trámite y un único aviso diario a las
+09:00 que agrupa todo lo que requiere atención para ambos adultos. Se guardan solo fechas, estados
+y notas cortas: nunca PDFs, archivos ni datos clínicos.
+
+**Tipo**: feature · **Flujo**: requirements-first (el Postgres embebido, Web Push y el reloj
+`pg_cron` + `tomar_recordatorios` ya están probados en las specs 001 a 004; no requiere paso 0).
+
+## Contexto
+
+- PRD (brain, `orgs/personal/initiatives/agenda-divergente/scope.md` y `problem.md`): v1 =
+  calendario de terapias + vencimientos de papeles. La documentación con profesionales fuera de
+  cartilla se presenta antes de empezar o renovar; si vence sin renovar, la obra social corta la
+  cobertura hasta nueva presentación.
+- Reglas que aplican (`decisions.md`): `[datos]` (nunca diagnósticos, informes ni archivos),
+  `[familia]` (mismos permisos para todos los adultos), `[avisos]` (Web Push vía reloj `pg_cron`,
+  sin mail ni WhatsApp), `[diseño]` (Material 3, verde agua `#2f8f83`, Figtree, contraste AA),
+  `[stack]` (Astro 7 SSR con formularios POST sin React, hora `America/Argentina/Buenos_Aires`).
+- **Supuesto a validar con el uso**: los plazos de anticipación por tipo de papel (90/30/7 para
+  CUD, 60/30/7 para autorización, 30/7 para el resto, más el día del vencimiento) se definen como
+  supuesto inicial sin evidencia histórica de plazos perdidos. Deben vivir como datos por tipo de
+  papel para ajustarlos sin tocar código ni migrar el esquema.
+
+## Preguntas abiertas
+
+> [!QUESTION] Lo que sigue abierto fuera de esta spec
+> - ¿Alguna vez se pasó un plazo de renovación o presentación con OSDE y qué costó? (Abierta en
+>   `orgs/personal/initiatives/agenda-divergente/open-questions.md`, cierra: Claudio. No bloquea
+>   esta spec: los plazos de aviso quedan configurables por tipo de papel como supuesto a validar
+>   con el uso.)
+
+## Estado previo
+
+Describe `main` en el commit `4970666`. Ver `ARCHITECTURE.md`: migraciones `001_familias.sql` a
+`004_eventos_recordatorios_avatares.sql`; navegación inferior de 3 destinos (`Semana`, `Terapias`,
+`Familia`); reloj `pg_cron` cada minuto contra `POST /api/recordatorios` → `tomar_recordatorios`
+(única función del reloj para `anon`, idempotente vía `recordatorios_enviados`, textos puros en
+`src/lib/textos-aviso.ts`). No existen `tipos_papel`, `papeles` ni la pantalla `/papeles`.
+
+## Qué se construye
+
+### Base de datos — `supabase/migrations/005_papeles.sql`
+
+| Tabla | Columnas clave |
+|---|---|
+| `tipos_papel` | `id text primary key`, `nombre text not null`, `titular text not null` (`hijo` \| `terapia` \| `profesional` \| `cualquiera`), `ritmo text not null` (`unica_vez` \| `anual` \| `semestral` \| `variable`), `dias_aviso int[] not null` (días antes del vencimiento, incluye `0` para el día mismo; ordenados descendente), `orden int not null` |
+| `papeles` | `id uuid primary key`, `familia_id uuid not null`, `tipo_id text not null references tipos_papel`, `nombre_otro text` (`null` salvo cuando `tipo_id = 'otro'`, obligatorio 1–50 caracteres en ese caso), `hijo_id uuid`, `terapia_id uuid`, `profesional_id uuid` (**exactamente uno** no nulo, coherente con `tipos_papel.titular`), `estado text not null` (`pendiente` \| `presentado` \| `aprobado`), `vence_en date` (nullable para papeles sin vencimiento, p. ej. título), `nota text` (nullable, 1–80 caracteres), `actualizado_por uuid`, `creado_en`, `actualizado_en` |
+
+Ambas tablas con RLS habilitado y `revoke all` para `anon` y `authenticated` (sin políticas de
+escritura directa). Ninguna columna de archivo, URL, `bytea`, diagnóstico ni documento.
+
+**Semilla de `tipos_papel`** (supuesto inicial configurable por fila en `dias_aviso`):
+
+| `id` | Nombre | Titular | Ritmo | `dias_aviso` |
+|---|---|---|---|---|
+| `cud` | CUD | `hijo` | `variable` | `{90, 30, 7, 0}` |
+| `resumen_historia_clinica` | Resumen de historia clínica | `hijo` | `anual` | `{30, 7, 0}` |
+| `autorizacion` | Autorización de obra social | `terapia` | `anual` | `{60, 30, 7, 0}` |
+| `indicacion_medica` | Indicación médica | `terapia` | `anual` | `{30, 7, 0}` |
+| `plan_tratamiento` | Plan de tratamiento | `terapia` | `anual` | `{30, 7, 0}` |
+| `consentimiento` | Consentimiento informado | `terapia` | `anual` | `{30, 7, 0}` |
+| `presupuesto` | Presupuesto | `terapia` | `anual` | `{30, 7, 0}` |
+| `informe_evolutivo` | Informe evolutivo | `terapia` | `semestral` | `{30, 7, 0}` |
+| `titulo` | Título habilitante | `profesional` | `unica_vez` | `{30, 7, 0}` |
+| `inscripcion_superintendencia` | Inscripción en Superintendencia | `profesional` | `anual` | `{30, 7, 0}` |
+| `habilitacion` | Habilitación | `profesional` | `anual` | `{30, 7, 0}` |
+| `mala_praxis` | Póliza de mala praxis | `profesional` | `anual` | `{30, 7, 0}` |
+| `matricula` | Matrícula profesional | `profesional` | `anual` | `{30, 7, 0}` |
+| `otro` | Otro papel | `cualquiera` | `variable` | `{30, 7, 0}` |
+
+`movimientos.tipo` suma: `agrego_papel`, `edito_papel`, `renovo_papel`, `aprobo_papel`, `quito_papel`.
+
+**Estado de vencimiento (calculado en hora argentina `_hoy()`, nunca guardado a mano):**
+
+- `sin_vencimiento`: `vence_en is null`.
+- `vencido`: `vence_en < hoy`.
+- `por_vencer`: `vence_en >= hoy` y `(vence_en - hoy) <= coalesce((select max(d) from unnest(tp.dias_aviso) d), 0)`.
+- `vigente`: resto.
+
+**Funciones (`security definer set search_path = ''`, solo `authenticated` salvo `tomar_recordatorios`):**
+
+| Función | Qué hace |
+|---|---|
+| `tipos_papel()` | Devuelve el catálogo ordenado por `orden` (incluyendo `dias_aviso`). |
+| `mis_papeles()` | Devuelve los papeles de la familia con su tipo, titular resuelto (nombre del hijo, tipo de terapia o nombre del profesional; si es terapia, incluye `terapia_estado`), `estado`, `vence_en`, `estado_vencimiento` y `dias_restantes`, ordenados por urgencia (`vencido` → `por_vencer` → `pendiente`/`presentado` sin fecha → `vigente` → `sin_vencimiento`, y dentro de cada grupo por `vence_en asc`). |
+| `papel(id)` | Devuelve un papel de la propia familia; si no existe o es de otra familia → `ajeno`. |
+| `agregar_papel(tipo_id, hijo_id, terapia_id, profesional_id, estado, vence_en, nombre_otro, nota)` | Valida familia, titular perteneciente a la familia y coherente con `tipo_id`, `estado` en `('pendiente','presentado','aprobado')`, `nombre_otro` obligatorio (1–50) solo si `tipo_id = 'otro'`, `nota` ≤ 80. Registra `agrego_papel`. |
+| `editar_papel(id, estado, vence_en, nombre_otro, nota)` | Solo propia familia (`ajeno`). Permite corregir datos y mover `estado` entre `pendiente` y `presentado` (si el papel ya está `aprobado`, mantiene `aprobado`; nunca pasa de `pendiente`/`presentado` a `aprobado` por acá — para eso existe `aprobar_papel`). Registra `edito_papel`. |
+| `renovar_papel(id, estado)` | Inicia o actualiza renovación: exige `estado in ('pendiente', 'presentado')` (rechaza `'aprobado'` con `estado_invalido`). **Conserva intacta la `vence_en` vigente** para que sigan corriendo los avisos hasta la aprobación. Registra `renovo_papel`. |
+| `aprobar_papel(id, nueva_vence_en)` | Marca el papel como `aprobado` y actualiza `vence_en` (si el papel tenía `vence_en` o su ritmo no es `unica_vez`, exige `nueva_vence_en` no nula). Registra `aprobo_papel`. |
+| `quitar_papel(id)` | Borra el papel de la propia familia (`ajeno` si no pertenece). Registra `quito_papel`. |
+| `tomar_recordatorios(secreto, ahora)` | (`create or replace`, sigue siendo la **única** función de reloj para `anon`). Además de los recordatorios de la 004 (`diez` y `manana`), a partir de las **09:00** hora de Buenos Aires agrega **un único recordatorio por familia** (`tipo = 'vencimientos'`, clave `'venc:' || familia_id || ':' || hoy` en `recordatorios_enviados`) cuando exista al menos un papel de esa familia con `vence_en is not null`, perteneciente a hijo, profesional o terapia `activa` (terapias `terminada` no avisan), tal que `(vence_en - hoy) = any(tp.dias_aviso)`. Devuelve el listado `items` (`[{ papel, contexto, dias }]`, **nunca** el nombre del hijo ni la `nota`) y las suscripciones de los adultos de la familia con `recordatorios = true`. |
+
+La migración re-aplica `revoke execute on all functions` y los `grant execute` completos (001 a 005), manteniendo a `anon` solo con `invitacion_publica` y `tomar_recordatorios`.
+
+### Avisos programados (`src/lib/textos-aviso.ts` y `src/lib/recordatorios.ts`)
+
+- Sin avisos inmediatos al cargar, editar, renovar o aprobar papeles (evita ruido al cargar varios
+  papeles juntos).
+- Un solo aviso push diario a las 09:00 por familia, para todos los adultos con `recordatorios = true`.
+- `avisoVencimientos(items)` (función pura en `src/lib/textos-aviso.ts`), URL siempre `/papeles`,
+  **nunca** incluye el nombre del hijo ni la `nota`:
+  - 1 ítem con `dias = 0`: título `"Vence hoy"`, cuerpo `"<papel> (<contexto>) vence hoy"` (o `"<papel> vence hoy"` si es del hijo).
+  - 1 ítem con `dias > 0`: título `"Papel por vencer"`, cuerpo `"<papel> (<contexto>) vence en <dias> días"` (sin contexto cuando el titular es un hijo, para no exponer su nombre).
+  - 2 o más ítems: título `"Papeles por vencer"`, cuerpo agrupado con los primeros dos y contador si hay más (p. ej. `"3 papeles para revisar: CUD (en 30 días), Autorización (en 7 días) y 1 más"`).
+- `correrReloj` en `src/lib/recordatorios.ts` despacha `tipo: 'vencimientos'` usando `avisoVencimientos`.
+
+### Aplicación
+
+- **Navegación inferior (`src/components/Navegacion.astro`)**: suma cuarto destino `Papeles`
+  (`/papeles`), en orden: `Semana`, `Terapias`, `Papeles`, `Familia`.
+- **Lista de papeles (`/papeles`, `src/pages/papeles/index.astro` + `Papeles.astro`)**:
+  - Ordenada por urgencia (vencidos arriba, luego por vencer, luego pendientes/presentados, luego vigentes y sin vencimiento).
+  - Filtro por titular con links (`?titular=todos|hijo|terapia|profesional`, sin JS).
+  - Cada tarjeta muestra: nombre del papel, titular, etiqueta de vencimiento (`Vencido`, `Por vencer · en N días`, `Vigente`, `Sin vencimiento`), etiqueta de gestión (`Pendiente`, `Presentado`, `Aprobado`) y enlace para abrir el papel.
+  - Botón principal `"+ Agregar papel"` → `/papel`.
+- **Alta, edición, renovación y aprobación (`/papel`, `src/pages/papel.astro` + `FormPapel.astro`)**:
+  - Página propia con formularios POST (mismo patrón que `/turno` y `/evento`, sin React).
+  - Acepta precarga opcional por query (`?hijo=<uuid>`, `?terapia=<uuid>`, `?profesional=<uuid>`) o `?id=<uuid>` para ver/operar un papel existente (id inválido o de otra familia → 404).
+  - Tipo `"Otro papel"`: campo `nombre_otro` corto (máx. 50 caracteres) con texto de ayuda visible: **"No escribas diagnósticos ni datos clínicos"**.
+  - Campo `nota` opcional (máx. 80 caracteres) con ayuda **"No pongas datos de salud"**.
+  - En un papel existente:
+    - Bloque **"Renovar"** (cuando está `aprobado`, o para pasar entre `pendiente` y `presentado`): elige `Pendiente` o `Presentado` (nunca `Aprobado`) y avisa explícitamente que la fecha de vencimiento vigente se mantiene hasta aprobar la renovación.
+    - Bloque separado **"Marcar aprobado"**: pide/confirma la nueva fecha de vencimiento (opcional si es `unica_vez`) y marca `aprobado`.
+    - Acción **"Quitar papel"** con casilla de confirmación (como "Terminar terapia").
+- **Accesos desde Terapias**: en `/terapias/[id]` y en la sección de profesionales de `/terapias`,
+  resumen de papeles asociados (si los hay) y enlace `"+ Agregar papel"` precargado con esa terapia
+  o profesional.
+- **Vista previa de diseño (`src/dev/vista-previa.astro`)**: suma `papeles-lista`, `papel-nuevo`
+  (con el campo `"Otro"` y su aviso visible) y `papel-renovar`.
+- **`README.md`**: agrega sección `## Migración 005` indicando correr `005_papeles.sql` y aclarando
+  que el reloj `pg_cron` de la 004 ya cubre los vencimientos diarios sin crear otro trabajo.
+
+## Criterios de aceptación y sus evals
+
+Los deterministas se agregan a `evals/run.sh`. **Todos los de las specs 001 a 004 siguen y deben pasar.**
+
+| # | Criterio | Eval |
+|---|---|---|
+| C1 | Compila y no rompe nada | `evals/run.sh` completo: 0 fallan |
+| C2 | La migración tiene la forma pedida y respeta `[datos]` | `grep` sobre `supabase/migrations/005_papeles.sql`: tablas `tipos_papel` y `papeles` con RLS; las 8 funciones nuevas + `tomar_recordatorios` con `security definer set search_path = ''`; ninguna policy de escritura para `authenticated`; `tomar_recordatorios` sigue siendo la única función de reloj para `anon`; sin `drop table`; sin columnas `bytea`, `_url`, `archivo`, `pdf`, `diagnost`, `informe` |
+| C3 | Reglas de negocio, renovación, alertas y seguridad en la base | `npm run test:db` (`tests/db/papeles.test.ts`) pasa con, como mínimo: papel de otra familia → `ajeno` · titular de otra familia → `ajeno` · titular incompatible con `tipo_id` → rechazo · `otro` sin `nombre_otro` o >50 → rechazo · `nota` >80 → rechazo · `renovar_papel` con `'aprobado'` → `estado_invalido` · `renovar_papel` a `'pendiente'` o `'presentado'` conserva `vence_en` intacta · `editar_papel` no salta de `'pendiente'`/`'presentado'` a `'aprobado'` · `aprobar_papel` pasa a `'aprobado'` y actualiza `vence_en` · `tomar_recordatorios` a las 08:59 (AR) → sin vencimientos · a las 09:00 (AR) → 1 aviso agrupado por familia con CUD a 90/30/7/0 días, autorización a 60/30/7/0 y otro tipo a 30/7/0 · segunda llamada el mismo día → vacío · papel en renovación (`pendiente`/`presentado`) sigue disparando avisos con su `vence_en` anterior · una vez aprobado con fecha nueva lejana deja de disparar · modificar `dias_aviso` en `tipos_papel` (p. ej. `{45, 7, 0}`) cambia el día de disparo sin tocar código · papel de terapia `terminada` no dispara aviso · `anon` no lee `tipos_papel` ni `papeles` · ningún `item` de `tomar_recordatorios` contiene `hijos.nombre` ni `nota` · `movimientos` registra los 5 tipos nuevos |
+| C4 | El aviso diario agrupa y protege datos sensibles | `npm test` (Vitest sobre `avisoVencimientos` y `correrReloj`): 1 papel venciendo en N días, 1 papel venciendo hoy, 2 y 3+ papeles agrupados en un solo push, URL `/papeles`, nunca nombre del hijo ni nota |
+| C5 | Páginas protegidas y sin desborde en celular | Playwright (`tests/app/`): `/papeles` y `/papel` sin sesión redirigen a `/`; vistas previas `papeles-lista`, `papel-nuevo` y `papel-renovar` (con los 4 destinos en la barra inferior) sin scroll horizontal a 375 px |
+| C6 | La vista previa no llega a producción | Sigue pasando `001·C6` |
+| C7 | Sin secretos nuevos | Siguen pasando `001·C7`, `003·C7` y `004·C7` |
+| C8 | Claro de usar, accesible y con aviso clínico en "Otro" | Rúbrica (abajo) sobre capturas en `docs/capturas/005/` a 375 y 1280 px, claro y oscuro a 375 px, de las 3 pantallas nuevas; contraste AA en `scripts/contraste.mjs` para todos los pares nuevos |
+| C9 | El operador puede ponerla en marcha | `grep -q '^## Migración 005' README.md` en `evals/run.sh` |
+
+### Rúbrica de C8 (pasa si cumple todo)
+
+1. En `/papeles`, los papeles vencidos y por vencer se distinguen de un vistazo de los vigentes, y el estado de gestión (`Pendiente` / `Presentado` / `Aprobado`) se lee sin confundirse con el vencimiento.
+2. En `/papel` con tipo `"Otro papel"`, el campo de nombre corto y el aviso `"No escribas diagnósticos ni datos clínicos"` están visibles antes del botón de guardar.
+3. En `/papel` al renovar, queda claro que la aprobación es un paso aparte y que la fecha vigente no se pierde hasta aprobar.
+4. La barra inferior con 4 destinos (`Semana`, `Terapias`, `Papeles`, `Familia`) entra cómoda a 375 px con área táctil ≥ 48 px; mismo lenguaje visual Material 3, contraste AA y español rioplatense.
+
+## Decisiones
+
+### Cerradas antes de delegar
+
+- DECIDIDO por Claudio (2026-12-20): nueva pestaña `Papeles` en la barra inferior (4 destinos), ordenada por urgencia, más acceso desde terapias y profesionales; catálogo OSDE precargado + opción `"Otro papel"`.
+- DECIDIDO por Claudio (2026-12-20): en `"Otro papel"`, nombre corto (máx. 50) y aviso visible en pantalla de no escribir diagnósticos ni datos clínicos.
+- DECIDIDO por Claudio (2026-12-20): al renovar, el papel pasa a `pendiente` o `presentado`, nunca directo a `aprobado`; la aprobación se marca aparte. Mientras no esté aprobado, sigue vigente la fecha de vencimiento anterior y continúan los avisos.
+- DECIDIDO por Claudio (2026-12-20): anticipación por tipo de papel como supuesto a validar con el uso, configurable en datos sin rehacer nada — CUD `90, 30, 7`; autorización `60, 30, 7`; resto `30, 7`; más el día del vencimiento (`0`). Un solo aviso diario agrupado a las 09:00 (hora AR) para todos los adultos de la familia.
+- DECIDIDO por Claudio (2026-12-20): sin aviso inmediato al cargar papeles.
+- DECIDIDO por Claudio (2026-12-20): la pregunta abierta del PRD sobre plazos pasados en OSDE queda abierta en `open-questions.md`, sin cerrar ni inventar respuesta.
+
+### Las decide quien implementa
+
+- Diseño exacto de los chips/etiquetas de vencimiento vs gestión dentro de los tokens Material 3 (criterio: contraste AA verificado por `scripts/contraste.mjs` y lectura inequívoca en 375 px).
+- Cómo ordenar los ítems dentro del cuerpo del aviso diario agrupado (criterio: primero los más urgentes —menor `dias`—, sin superar ~160 caracteres para que no se corte en la pantalla bloqueada).
+- Nombres de claves de error nuevas en `src/lib/errores.ts` (criterio: mismo estilo snake_case corto que 001–004 y mensajes claros en español rioplatense).
+
+### Condiciones de parada (el agente para y pregunta)
+
+- Algo exige guardar un PDF, archivo, foto, diagnóstico o dato clínico (`decisions.md` `[datos]`).
+- El aviso diario requiere crear una segunda función para `anon` o un segundo trabajo de `pg_cron` (debe salir por `tomar_recordatorios`).
+- Un criterio contradice a otro, o aparece una regla de negocio no cubierta por las decisiones anteriores.
+
+## Efectos que escapan del sistema
+
+**Ninguno durante la implementación**: todo se prueba en el Postgres embebido y con stubs. Al
+poner en marcha, con el OK del operador: correr `supabase/migrations/005_papeles.sql` en Supabase.
+Como el trabajo de `pg_cron` de la 004 ya está activo, desde ese momento las familias con papeles
+cargados empezarán a recibir el aviso diario real a las 09:00.
+
+## Fuera de alcance, con condición de reactivación
+
+| Fuera | Se reactiva si |
+|---|---|
+| Adjuntar PDFs o comprobantes | Se resuelve custodia segura de datos de salud en una spec propia (`[datos]`) |
+| Editar `dias_aviso` desde una pantalla de configuración | Ajustar los plazos por SQL en `tipos_papel` resulta frecuente o entran otras familias (v3) |
+| Aviso inmediato al cargar o renovar un papel | Un adulto reporta que el otro no se entera cuando un papel pasa a `presentado` |
+| Integración con el portal de OSDE | Nunca en la v1–v2 (regla de producto: complementa, no reemplaza) |
+| Ciclo mensual de facturas | Es la v2 |
